@@ -1,9 +1,10 @@
+#if DEBUG
 import AppKit
 import ApplicationServices
 
 /// 개발용: 사람이 키를 누른 것처럼 이벤트를 보내 실행 중인 Unmouse 를 거치는 시나리오를 돌리고 결과를 기록한다.
 /// 키 이벤트를 보내려면 손쉬운 사용 권한이 필요하므로 앱 번들로 실행한다:
-///   open -n -W /Applications/Unmouse.app --args --test-desktop <디렉터리> [시나리오]
+///   (디버그 빌드 전용) 디버그 바이너리로 만든 앱 번들을 open -n -W <번들> --args --test-desktop <디렉터리> [시나리오]
 ///
 /// 시나리오 (모두 오른쪽 데스크탑으로 갔다가 원래 데스크탑으로 돌아온다)
 ///   hotkey  ⌃⌘→ 만 누른다 (기본)
@@ -211,3 +212,4 @@ enum DevTests {
         for (code, flag) in modifiers.reversed() { held.remove(flag); post(code, false, held) }
     }
 }
+#endif

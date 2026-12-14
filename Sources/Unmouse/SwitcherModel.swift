@@ -182,6 +182,13 @@ final class SwitcherModel: ObservableObject {
     /// 그중 지금 디스플레이에 있는 윈도우
     private var windows: [WindowInfo] = []
     private(set) var hints: [CGWindowID: String] = [:]
+    /// 앱별 고정 글자를 켰을 때, 다른 앱과 겹쳐 평소와 다른 글자를 받은 창 (배지 테두리 점선)
+    private(set) var changedHints: Set<CGWindowID> = []
+    /// 앱별 고정 글자를 쓸지. 기본은 설정값, 테스트·데모는 직접 정한다.
+    var usesFixedAppLetters: () -> Bool = { UserDefaults.standard.bool(forKey: Preferences.fixedAppLetters) }
+    /// 고정 글자 저장소 (테스트는 메모리로 바꾼다)
+    var loadAppLetters: () -> [AppLetterRecord] = { AppLetterStore.load() }
+    var saveAppLetters: ([AppLetterRecord]) -> Void = { AppLetterStore.save($0) }
     private var hintTargets: [UInt16: CGWindowID] = [:]
     /// 디스플레이마다 찍어 둔 바탕화면
     private var wallpapers: [CGDirectDisplayID: CGImage] = [:]
@@ -232,12 +239,18 @@ final class SwitcherModel: ObservableObject {
     }
 
     private func assignHints() {
-        hints = [:]
-        hintTargets = [:]
-        for (window, key) in zip(items, HintKey.all) {
-            hints[window.id] = key.label
-            hintTargets[key.keyCode] = window.id
+        changedHints = []
+        if usesFixedAppLetters() {
+            let records = loadAppLetters()
+            let result = AppLetters.assign(items, records: records)
+            if result.records != records { saveAppLetters(result.records) }
+            hints = result.letters
+            changedHints = result.changed
+        } else {
+            hints = Dictionary(uniqueKeysWithValues: zip(items, HintKey.all).map { ($0.id, $1.label) })
         }
+        let codes = Dictionary(uniqueKeysWithValues: HintKey.all.map { ($0.label, $0.keyCode) })
+        hintTargets = Dictionary(hints.compactMap { id, label in codes[label].map { ($0, id) } }, uniquingKeysWith: { a, _ in a })
     }
 
     /// 열린 뒤 도착한 정확한 목록을 반영한다. 구성이 그대로면 아무것도 건드리지 않는다 (힌트 글자가 바뀌면 안 되므로).
@@ -354,21 +367,33 @@ final class SwitcherModel: ObservableObject {
         }
     }
 
+    /// 바탕화면을 다시 찍어야 하는지 (처음, 데스크탑 전환, 화면 구성 변경). 앱을 바꿀 때마다 찍지 않기 위함.
+    var wallpaperNeedsRefresh = true
+
     /// 선택기가 닫혀 있을 때 미리 한 번 찍어 둔다. 다음에 열 때 첫 프레임부터 실제 화면이 보이게 하기 위함.
-    func prewarmThumbnails(for targets: [WindowInfo], maxPixelSize: CGFloat) {
+    /// 지금 데스크탑에 보이는 창만 찍고, 다른 데스크탑·최소화된 창은 예전에 찍어 둔 모습을 그대로 둔다.
+    func prewarmThumbnails(for windows: [WindowInfo], maxPixelSize: CGFloat) {
         guard thumbnailTask == nil, prewarmTask == nil, CGPreflightScreenCaptureAccess() else { return }
+        let targets = CapturePolicy.prewarmTargets(windows)
+        let alive = Set(windows.map(\.id))
         prewarmTask = Task { [weak self] in
             defer { self?.prewarmTask = nil }
-            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else { return }
+            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else {
+                Log.capture.error("SCShareableContent unavailable")
+                return
+            }
             let shareable = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { a, _ in a })
-            await self?.refreshWallpapers(from: content)
+            if let self, self.wallpaperNeedsRefresh || self.wallpapers.isEmpty {
+                await self.refreshWallpapers(from: content)
+            }
             await Self.captureRound(targets, shareable, maxPixelSize) { id, image in
                 guard let self, self.thumbnailTask == nil else { return } // 열려 있으면 실시간 캡처가 담당
                 self.thumbnails[id] = image
             }
             guard let self, self.thumbnailTask == nil else { return }
-            let live = Set(targets.map(\.id))
-            self.thumbnails = self.thumbnails.filter { live.contains($0.key) }
+            let kept = CapturePolicy.keptThumbnails(existing: Set(self.thumbnails.keys), alive: alive)
+            self.thumbnails = self.thumbnails.filter { kept.contains($0.key) }
+            Log.capture.debug("prewarm targets=\(targets.count) of=\(windows.count) kept=\(kept.count)")
         }
     }
 
@@ -393,6 +418,7 @@ final class SwitcherModel: ObservableObject {
             }
         }
         wallpapers = fresh
+        wallpaperNeedsRefresh = false
         let shown = display ?? Wallpaper.mainScreen().flatMap { main in targets.first { $0.frame == main.frame } }
         if let shown, let image = fresh[shown.id] { wallpaper = image }
     }
@@ -409,6 +435,7 @@ final class SwitcherModel: ObservableObject {
                 for window in targets {
                     guard let scWindow = shareable[window.id] else { continue }
                     group.addTask {
+                        CaptureStats.add()
                         let filter = SCContentFilter(desktopIndependentWindow: scWindow)
                         let config = SCStreamConfiguration()
                         let scale = min(2, maxPixelSize / max(scWindow.frame.width, scWindow.frame.height, 1))

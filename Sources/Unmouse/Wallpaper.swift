@@ -13,6 +13,7 @@ enum Wallpaper {
                 && abs(window.frame.width - screenFrame.width) < 2 && abs(window.frame.height - screenFrame.height) < 2
         }
         guard let window = candidates.first(where: \.isOnScreen) ?? candidates.first else { return nil }
+        CaptureStats.add()
         let config = SCStreamConfiguration()
         config.width = Int(window.frame.width * scale)
         config.height = Int(window.frame.height * scale)
@@ -31,6 +32,7 @@ enum Wallpaper {
         return (frame, screen.backingScaleFactor)
     }
 
+    #if DEBUG
     /// 개발용: Unmouse --dump-wallpaper <디렉터리>
     static func dump(to directory: String) async {
         var lines: [String] = ["preflight=\(CGPreflightScreenCaptureAccess())"]
@@ -55,4 +57,19 @@ enum Wallpaper {
         }
         try? lines.joined(separator: "\n").write(toFile: "\(directory)/wallpaper.txt", atomically: true, encoding: .utf8)
     }
+    #endif
+}
+
+/// 개발용 실측 카운터. 릴리스 빌드에서는 아무것도 하지 않는다.
+enum CaptureStats {
+    #if DEBUG
+    nonisolated(unsafe) static var count = 0
+    nonisolated(unsafe) static var windowLists = 0
+    private static let lock = NSLock()
+    static func add() { lock.lock(); count += 1; lock.unlock() }
+    static func addWindowList() { lock.lock(); windowLists += 1; lock.unlock() }
+    #else
+    @inline(__always) static func add() {}
+    @inline(__always) static func addWindowList() {}
+    #endif
 }

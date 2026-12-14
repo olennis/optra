@@ -51,9 +51,15 @@ enum HintScanner {
         AXUIElementSetMessagingTimeout(appElement, 0.4)
         // Electron 앱과 Chromium 브라우저는 요청이 있어야 화면 내용을 손쉬운 사용에 공개한다.
         AXUIElementSetAttributeValue(appElement, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        // AXEnhancedUserInterface 를 켜 두면 Chromium 창의 이동·크기 조절 애니메이션이 어긋나므로,
+        // 원래 꺼져 있었으면 훑기가 끝난 뒤 바로 되돌린다 (AXManualAccessibility 는 부작용이 없어 그대로 둔다).
+        var enhanced: TemporaryOverride?
         if let bundleID = app.bundleIdentifier, chromiumBrowsers.contains(bundleID) {
-            AXUIElementSetAttributeValue(appElement, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+            enhanced = TemporaryOverride.enable(
+                read: { appElement.attribute("AXEnhancedUserInterface") as Bool? },
+                write: { AXUIElementSetAttributeValue(appElement, "AXEnhancedUserInterface" as CFString, $0 ? kCFBooleanTrue : kCFBooleanFalse) })
         }
+        defer { enhanced?.restore() }
 
         var result = Result()
         var seen = Set<[Int]>()
@@ -156,13 +162,26 @@ enum HintScanner {
     }
 }
 
+/// 다른 앱의 켜고 끄는 속성을 잠깐 켜고, 원래 꺼져 있었을 때만 되돌린다. 원래 켜져 있었으면 손대지 않는다.
+struct TemporaryOverride {
+    private let write: (Bool) -> Void
+
+    /// 원래 값이 true 면 아무것도 하지 않고 nil (되돌릴 것 없음).
+    static func enable(read: () -> Bool?, write: @escaping (Bool) -> Void) -> TemporaryOverride? {
+        guard read() != true else { return nil }
+        write(true)
+        return TemporaryOverride(write: write)
+    }
+
+    func restore() { write(false) }
+}
+
 // MARK: - 상태
 
 @MainActor
 final class HintModel: ObservableObject {
     @Published var targets: [HintTarget] = []
     @Published var typed = ""
-    @Published var message: String?
 
     var matching: [HintTarget] { targets.filter { $0.label.hasPrefix(typed) } }
 }
@@ -194,14 +213,23 @@ final class HintController: NSObject, NSWindowDelegate {
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != getpid() else { return }
         phase = .scanning
+        // 훑기가 0.25초를 넘으면 찾는 중임을 알린다 (대부분은 그 전에 끝나 아무것도 뜨지 않는다).
+        DispatchQueue.main.asyncAfter(deadline: .now() + HintController.loadingDelay) { [weak self] in
+            if self?.phase == .scanning { ToastCenter.shared.show(.scanning) }
+        }
         DispatchQueue.global(qos: .userInteractive).async {
+            let start = DispatchTime.now()
             let result = HintScanner.scan(app: app)
+            Log.scan.debug("hints targets=\(result.frames.count) ms=\(Log.milliseconds(since: start))")
             Task { @MainActor in self.present(result) }
         }
     }
 
+    static let loadingDelay: TimeInterval = 0.25
+
     private func present(_ result: HintScanner.Result) {
         guard phase == .scanning else { return }
+        ToastCenter.shared.dismiss(.scanning)
         // 윈도우가 놓인 화면 위에 띄운다.
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         func cgFrame(_ screen: NSScreen) -> CGRect {
@@ -218,6 +246,12 @@ final class HintController: NSObject, NSWindowDelegate {
         let frames = result.frames
             .filter { screenFrame.contains(CGPoint(x: $0.midX, y: $0.midY)) }
             .sorted { ($0.minY, $0.minX) < ($1.minY, $1.minX) }
+        guard !frames.isEmpty else {
+            // 빈 오버레이를 띄우지 않고 짧게 알리고 끝낸다.
+            phase = .closed
+            ToastCenter.shared.show(.noClickable, on: screen)
+            return
+        }
         let labels = HintScanner.labels(count: frames.count)
         model.targets = zip(frames, labels).enumerated().map { index, pair in
             HintTarget(id: index,
@@ -226,19 +260,13 @@ final class HintController: NSObject, NSWindowDelegate {
                        label: pair.1)
         }
         model.typed = ""
-        model.message = frames.isEmpty ? L10n.text("No clickable elements found") : nil
 
         let panel = self.panel ?? makePanel()
         self.panel = panel
         panel.setFrame(screen.frame, display: true)
         panel.makeKeyAndOrderFront(nil)
         phase = .open
-
-        if frames.isEmpty {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                if self?.model.message != nil { self?.close() }
-            }
-        }
+        Announcer.announce(L10n.format("Click hints: %d places. Type a label to click.", frames.count))
     }
 
     func close() {
@@ -246,7 +274,6 @@ final class HintController: NSObject, NSWindowDelegate {
         phase = .closed
         panel?.orderOut(nil)
         model.targets = []
-        model.message = nil
     }
 
     private func makePanel() -> SwitcherPanel {
@@ -341,18 +368,12 @@ struct HintOverlay: View {
             }
             VStack {
                 Spacer()
-                Group {
-                    if let message = model.message {
-                        Label(message, systemImage: "cursorarrow.slash")
-                    } else {
-                        HStack(spacing: 16) {
-                            legend(["A", "–", "Z"], L10n.text("Click"))
-                            legend(["⇧"], L10n.text("Right-click"))
-                            legend(["⌘"], L10n.text("⌘-click"))
-                            legend(["⌫"], L10n.text("Delete"))
-                            legend(["esc"], L10n.text("Cancel"))
-                        }
-                    }
+                HStack(spacing: 16) {
+                    legend(["A", "–", "Z"], L10n.text("Click"))
+                    legend(["⇧"], L10n.text("Right-click"))
+                    legend(["⌘"], L10n.text("⌘-click"))
+                    legend(["⌫"], L10n.text("Delete"))
+                    legend(["esc"], L10n.text("Cancel"))
                 }
                 .font(.callout)
                 .padding(.horizontal, 18)

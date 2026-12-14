@@ -21,6 +21,7 @@ struct SwitcherView: View {
     @ObservedObject var model: SwitcherModel
     var onActivate: (WindowInfo) -> Void = { _ in }
     var onClose: () -> Void = {}
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -49,8 +50,8 @@ struct SwitcherView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
-        // 검색으로 윈도우가 걸러지면 남은 카드가 새 자리로 미끄러진다.
-        .animation(.snappy(duration: 0.28), value: model.query)
+        // 검색으로 윈도우가 걸러지면 남은 카드가 새 자리로 미끄러진다 (동작 줄이기면 바로 바뀐다).
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: model.query)
     }
 
     private var cards: some View {
@@ -67,11 +68,13 @@ struct SwitcherView: View {
                     window: window,
                     thumbnail: model.thumbnails[window.id],
                     hint: model.isSearching || !model.expanded ? nil : model.hints[window.id],
+                    hintChanged: model.changedHints.contains(window.id),
                     isSelected: isSelected && model.expanded
                 )
                 .frame(width: frame.width, height: frame.height)
                 .overlay(alignment: .bottom) {
                     WindowLabel(window: window, isSelected: isSelected)
+                        .accessibilityHidden(true) // 카드 라벨에 같은 내용이 들어 있다
                         .frame(width: max(frame.width + MissionLayout.hGap - 8, 120))
                         .offset(y: MissionLayout.labelBlock - 4)
                         .opacity(model.expanded ? 1 : 0)
@@ -128,7 +131,10 @@ struct WindowCard: View {
     let window: WindowInfo
     let thumbnail: CGImage?
     let hint: String?
+    /// 앱별 고정 글자가 다른 앱과 겹쳐 평소와 다른 글자를 받았다 (배지 테두리 점선)
+    var hintChanged = false
     let isSelected: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let corner = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
@@ -153,7 +159,7 @@ struct WindowCard: View {
         }
         .clipShape(corner)
         .overlay {
-            corner.strokeBorder(isSelected ? Color.accentColor : .white.opacity(0.18),
+            corner.strokeBorder(isSelected ? Color.unmouseBrand : .white.opacity(0.18),
                                 lineWidth: isSelected ? 4 : 1)
         }
         .overlay(alignment: .topLeading) {
@@ -165,18 +171,21 @@ struct WindowCard: View {
                     .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(.white.opacity(0.35), lineWidth: 1)
+                            .strokeBorder(hintChanged ? .white.opacity(0.85) : .white.opacity(0.35),
+                                          style: StrokeStyle(lineWidth: hintChanged ? 1.5 : 1, dash: hintChanged ? [3, 2.5] : []))
                     }
                     .padding(8)
                     .transition(.opacity)
             }
         }
         .shadow(color: .black.opacity(isSelected ? 0.55 : 0.35), radius: isSelected ? 24 : 12, y: isSelected ? 10 : 5)
-        .scaleEffect(isSelected ? 1.035 : 1)
+        .scaleEffect(isSelected && !reduceMotion ? 1.035 : 1)
         .contentShape(Rectangle())
         .animation(.snappy(duration: 0.16), value: isSelected)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(window.appName) \(window.title)")
+        // 앱 이름, 창 제목, 바로 가기 키, 위치 순. 키는 힌트(hint)가 아니라 라벨에 넣어 카드마다 바로 읽힌다.
+        .accessibilityLabel(CardAccessibility.label(appName: window.appName, title: window.title, hint: hint,
+                                                    location: window.location))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }
@@ -184,6 +193,9 @@ struct WindowCard: View {
 struct WindowLabel: View {
     let window: WindowInfo
     let isSelected: Bool
+
+    /// 선택된 이름표는 시스템 강조색과 무관하게 브랜드 파랑 위에 흰 글자 (어떤 강조색 설정에서도 대비 4.5:1 이상)
+    private var selectedText: Color { .white }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -194,18 +206,21 @@ struct WindowLabel: View {
             }
             Text(window.appName)
                 .fontWeight(.semibold)
+                .foregroundStyle(isSelected ? selectedText : .primary)
                 .layoutPriority(1)
             if !window.title.isEmpty, window.title != window.appName {
                 Text(window.title)
-                    .foregroundStyle(isSelected ? .white.opacity(0.85) : .secondary)
+                    .foregroundStyle(isSelected ? selectedText.opacity(0.85) : .secondary)
             }
             if let badge {
                 Label(badge.text, systemImage: badge.symbol)
                     .labelStyle(.titleAndIcon)
                     .font(.caption2.weight(.medium))
+                    .foregroundStyle(isSelected ? selectedText : .primary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(.white.opacity(0.16), in: Capsule())
+                    // 브랜드 파랑 위에서는 밝은 배지(흰 16%)가 대비 4.42 로 모자라 어둡게(검정 20%, 8.23) 깐다.
+                    .background(isSelected ? .black.opacity(0.2) : .white.opacity(0.16), in: Capsule())
                     .fixedSize()
             }
         }
@@ -214,7 +229,7 @@ struct WindowLabel: View {
         .truncationMode(.tail)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear), in: Capsule())
+        .background(isSelected ? AnyShapeStyle(Color.unmouseBrand) : AnyShapeStyle(.clear), in: Capsule())
         .shadow(color: .black.opacity(isSelected ? 0 : 0.7), radius: 3, y: 1) // 밝은 바탕화면 위에서도 읽히도록
         .animation(.snappy(duration: 0.16), value: isSelected)
     }
@@ -227,6 +242,12 @@ struct WindowLabel: View {
         case .hidden: (L10n.text("Hidden"), "eye.slash")
         }
     }
+}
+
+extension Color {
+    /// 브랜드 파랑 #3350EB (앱 아이콘의 진한 파랑 계열, 디자이너 리뷰 D4-B). 선택 카드 테두리·이름표, 스크롤 영역 외곽선 등
+    /// 선택 표시를 시스템 강조색과 무관하게 이 색으로 통일한다. 오버레이는 항상 다크 모드로 그리므로 변형은 하나만 둔다.
+    static let unmouseBrand = Color(.sRGB, red: 0x33 / 255, green: 0x50 / 255, blue: 0xEB / 255)
 }
 
 // MARK: - 상단 검색 바

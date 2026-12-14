@@ -10,11 +10,12 @@ func CGSMainConnectionID() -> Int32
 @_silgen_name("CGSGetActiveSpace")
 func CGSGetActiveSpace(_ cid: Int32) -> UInt64
 
+// Copy 계열은 실패하면 NULL 을 돌려줄 수 있다. 옵셔널로 받아야 NULL 에서 바로 죽지 않는다.
 @_silgen_name("CGSCopyManagedDisplaySpaces")
-func CGSCopyManagedDisplaySpaces(_ cid: Int32) -> CFArray
+func CGSCopyManagedDisplaySpaces(_ cid: Int32) -> CFArray?
 
 @_silgen_name("CGSCopySpacesForWindows")
-func CGSCopySpacesForWindows(_ cid: Int32, _ mask: Int32, _ wids: CFArray) -> CFArray
+func CGSCopySpacesForWindows(_ cid: Int32, _ mask: Int32, _ wids: CFArray) -> CFArray?
 
 @_silgen_name("_AXUIElementGetWindow")
 func _AXUIElementGetWindow(_ element: AXUIElement, _ wid: inout CGWindowID) -> AXError

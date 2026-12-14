@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import SwiftUI
 
@@ -9,7 +10,7 @@ enum Demo {
     /// 힌트·스크롤 예시에서 목업 문서 윈도우가 놓이는 자리
     static let documentFrame = CGRect(x: 274, y: 130, width: MockDocument.size.width, height: MockDocument.size.height)
 
-    static func run(outputDirectory: String) {
+    static func run(outputDirectory: String, fixedLetters: Bool = false) {
         Preferences.registerDefaults()
         let wallpaper = Snapshot.image(of: MockWallpaper(), size: screen)
 
@@ -32,8 +33,14 @@ enum Demo {
             let id = CGWindowID(index + 1)
             windows.append(WindowInfo(id: id, pid: pid_t(1000 + index), appName: mock.app, title: mock.title,
                                       icon: NSWorkspace.shared.icon(forFile: mock.path), frame: mock.frame,
-                                      location: mock.location, ax: nil, rank: index))
+                                      location: mock.location, ax: nil, rank: index,
+                                      bundleID: Bundle(path: mock.path)?.bundleIdentifier, bundleName: mock.app))
             thumbnails[id] = Snapshot.image(of: mock.view, size: mock.frame.size)
+        }
+        if fixedLetters {
+            // 개발용 확인: 앱별 고정 글자. Terminal 이 먼저 S 를 받았다고 저장해 두어 Safari 는 점선 대체 글자가 된다.
+            renderFixedLetters(windows: windows, thumbnails: thumbnails, wallpaper: wallpaper, to: outputDirectory)
+            return
         }
 
         let model = SwitcherModel()
@@ -51,7 +58,7 @@ enum Demo {
         model.query = "un"
         Snapshot.render(SwitcherView(model: model), size: screen, to: "\(outputDirectory)/search.png")
 
-        Snapshot.render(SettingsView(model: SettingsModel()), size: CGSize(width: 560, height: 760), to: "\(outputDirectory)/settings.png")
+        renderSettingsWindow(to: "\(outputDirectory)/settings.png")
 
         // 클릭 힌트
         let frames = MockDocument.clickable.map { $0.offsetBy(dx: documentFrame.minX, dy: documentFrame.minY) }
@@ -67,6 +74,118 @@ enum Demo {
         scrollModel.areas = [MockDocument.contentArea, MockDocument.sidebarArea]
             .map { $0.offsetBy(dx: documentFrame.minX, dy: documentFrame.minY) }
         Snapshot.render(desktop(wallpaper) { ScrollOverlay(model: scrollModel) }, size: screen, to: "\(outputDirectory)/scroll.png")
+    }
+
+    private static func renderFixedLetters(windows: [WindowInfo], thumbnails: [CGWindowID: CGImage], wallpaper: CGImage?,
+                                           to outputDirectory: String) {
+        let model = SwitcherModel()
+        var records = [AppLetterRecord(bundleID: "com.apple.Terminal", letter: "S", assigned: 1, used: 1),
+                       AppLetterRecord(bundleID: "com.apple.Safari", letter: "S", assigned: 2, used: 1)]
+        model.usesFixedAppLetters = { true }
+        model.loadAppLetters = { records }
+        model.saveAppLetters = { records = $0 } // 메모리에만
+        model.safeInsets = EdgeInsets(top: 30, leading: 0, bottom: 20, trailing: 0)
+        model.contentRect = SwitcherInsets.contentRect(size: screen, safe: model.safeInsets)
+        model.load(windows, frontmostPID: windows.first?.pid)
+        model.accessibilityGranted = true
+        model.screenCaptureGranted = true
+        model.thumbnails = thumbnails
+        model.wallpaper = wallpaper
+        model.expanded = true
+        Snapshot.render(SwitcherView(model: model), size: screen, to: "\(outputDirectory)/switcher-fixed-letters.png")
+        let lines = model.items.map { window in
+            "\(window.appName) \(window.bundleID ?? "-") letter=\(model.hints[window.id] ?? "-") dashed=\(model.changedHints.contains(window.id)) " +
+            "voiceover=\(CardAccessibility.label(appName: window.appName, title: window.title, hint: model.hints[window.id], location: window.location))"
+        }
+        try? lines.joined(separator: "\n").write(toFile: "\(outputDirectory)/switcher-fixed-letters.txt", atomically: true, encoding: .utf8)
+    }
+
+    /// 개발용 확인: 시작 안내 창(권한 없음 / 허용됨), 토스트, 메뉴 막대 아이콘. 실제 설정·권한은 건드리지 않는다.
+    static func renderFeedback(to directory: String) {
+        Preferences.registerDefaults()
+        for granted in [false, true] {
+            let model = OnboardingModel(shortcuts: Dictionary(uniqueKeysWithValues: Feature.allCases.map { ($0, $0.slots[0].defaultShortcut) }),
+                                        enabled: Set(Feature.allCases))
+            model.accessibilityGranted = granted
+            model.screenCaptureGranted = granted
+            let controller = OnboardingWindowController(model: model)
+            controller.onClose = { _ in } // 창을 닫아도 기록·로그인 항목을 건드리지 않는다
+            renderWindow(controller.window, to: "\(directory)/onboarding-\(granted ? "allowed" : "needs-permission").png")
+            controller.window.delegate = nil
+        }
+
+        let ready = ToastMessage.ready(Feature.allCases.map { ($0, $0.slots[0].defaultShortcut) })
+        let toasts = [ToastMessage.scanning, .noClickable, .noScrollWindow, .closeSwitcherFirst, ready,
+                      ToastMessage(text: "Warning level sample", level: .warning, symbol: "exclamationmark.triangle")]
+        let toastSheet = VStack(spacing: 18) {
+            ForEach(Array(toasts.enumerated()), id: \.offset) { _, message in
+                ToastContent(message: message).frame(maxWidth: ToastPolicy.maxWidth)
+            }
+        }
+        .frame(width: 560, height: 420)
+        .background { MockWallpaper() }
+        Snapshot.render(toastSheet, size: CGSize(width: 560, height: 420), to: "\(directory)/toasts.png")
+        let widths = toasts.map { message -> String in
+            let host = NSHostingView(rootView: ToastContent(message: message).frame(maxWidth: ToastPolicy.maxWidth))
+            return "\(Int(host.fittingSize.width))x\(Int(host.fittingSize.height)) \(message.duration)s \(message.text)"
+        }
+        try? widths.joined(separator: "\n").write(toFile: "\(directory)/toasts.txt", atomically: true, encoding: .utf8)
+
+        // 템플릿 이미지를 밝은·어두운 메뉴 막대처럼 칠해서 크게 그린다.
+        let icons = [StatusIcon.image(alert: nil), StatusIcon.image(alert: .accessibility)].compactMap { $0 }
+        let iconSheet = HStack(spacing: 0) {
+            ForEach([Color.white, Color(white: 0.15)], id: \.self) { background in
+                HStack(spacing: 40) {
+                    ForEach(Array(icons.enumerated()), id: \.offset) { _, icon in
+                        Image(nsImage: icon).renderingMode(.template).resizable().interpolation(.high)
+                            .frame(width: icon.size.width * 6, height: icon.size.height * 6)
+                            .foregroundStyle(background == .white ? Color.black : Color.white)
+                    }
+                }
+                .frame(width: 320, height: 160)
+                .background(background)
+            }
+        }
+        Snapshot.render(iconSheet, size: CGSize(width: 640, height: 160), to: "\(directory)/status-icons.png")
+        let descriptions = [nil, StatusAlert.accessibility, .shortcuts].map { StatusIcon.image(alert: $0)?.accessibilityDescription ?? "nil" }
+        try? descriptions.joined(separator: "\n").write(toFile: "\(directory)/status-icons.txt", atomically: true, encoding: .utf8)
+        print("wrote \(directory)")
+    }
+
+    /// 창 장식(제목 막대·툴바)까지 포함한 실제 창을 화면 밖에 잠깐 올려 그린다.
+    private static func renderWindow(_ window: NSWindow, to path: String) {
+        window.appearance = NSAppearance(named: .aqua)
+        window.setFrameOrigin(CGPoint(x: -20_000, y: -20_000))
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        guard let frame = window.contentView?.superview,
+              let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { return }
+        frame.cacheDisplay(in: frame.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        print("wrote \(path)")
+    }
+
+    /// README 용 설정 창: 시스템 툴바 탭까지 포함한 실제 창을 화면에 띄우지 않고 그린다.
+    /// 단축키 탭, 권한은 모두 허용된 상태, 단축키는 기본값(이 개발용 실행에는 저장된 값이 없다).
+    private static func renderSettingsWindow(to path: String) {
+        let model = SettingsModel()
+        model.accessibilityGranted = true
+        model.screenCaptureGranted = true
+        model.tab = .shortcuts
+        let controller = SettingsWindowController(model: model, remembersTab: false)
+        let window = controller.window
+        window.appearance = NSAppearance(named: .aqua) // 다른 README 그림과 같이 밝은 모양으로 고정
+        // 툴바 선택 표시는 창이 화면 목록에 있어야 제대로 그려진다. 보이지 않는 먼 좌표에 잠깐 올렸다 내린다.
+        window.setFrameOrigin(CGPoint(x: -20_000, y: -20_000))
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        guard let frame = controller.window.contentView?.superview,
+              let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { return }
+        frame.cacheDisplay(in: frame.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        print("wrote \(path)")
     }
 
     /// 바탕화면 + 목업 문서 윈도우 + 오버레이
@@ -396,3 +515,4 @@ struct MockFinder: View {
         .background(Color.white)
     }
 }
+#endif

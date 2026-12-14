@@ -119,6 +119,29 @@ enum KeyNames {
         guard status == noErr, length > 0 else { return "Key \(keyCode)" }
         return String(utf16CodeUnits: chars, count: length).uppercased()
     }
+
+    /// 수정 키(⌥ 등)를 함께 눌렀을 때 지금 키보드 배열에서 실제로 입력되는 것.
+    /// 한글 입력 중이면 함께 쓰는 영문 배열을 기준으로 한다. 데드 키면 text 가 비고 isDeadKey 가 true.
+    static func typed(keyCode: UInt32, carbonModifiers: UInt32) -> (text: String, isDeadKey: Bool, layoutID: String?)? {
+        guard let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        var layoutID: String?
+        if let id = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) {
+            layoutID = Unmanaged<CFString>.fromOpaque(id).takeUnretainedValue() as String
+        }
+        let layoutData = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+        var deadKeys: UInt32 = 0
+        var length = 0
+        var chars = [UniChar](repeating: 0, count: 4)
+        let modifierState = (carbonModifiers >> 8) & 0xFF
+        let status = layoutData.withUnsafeBytes { ptr -> OSStatus in
+            UCKeyTranslate(ptr.bindMemory(to: UCKeyboardLayout.self).baseAddress, UInt16(keyCode),
+                           UInt16(kUCKeyActionDown), modifierState, UInt32(LMGetKbdType()),
+                           0, &deadKeys, chars.count, &length, &chars)
+        }
+        guard status == noErr else { return nil }
+        return (String(utf16CodeUnits: chars, count: length), length == 0 && deadKeys != 0, layoutID)
+    }
 }
 
 /// 시스템 전역 단축키 (Carbon). 별도 권한이 필요 없다.
@@ -138,7 +161,10 @@ final class HotKeyCenter {
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(shortcut.keyCode, shortcut.carbonModifiers, id,
                                          GetApplicationEventTarget(), 0, &ref)
-        guard status == noErr, let ref else { return false }
+        guard status == noErr, let ref else {
+            Log.hotkey.error("register failed slot=\(slot.defaultsKey, privacy: .public) status=\(status)")
+            return false
+        }
         refs[slot] = ref
         current[slot] = shortcut
         return true
@@ -163,5 +189,32 @@ final class HotKeyCenter {
             }
             return noErr
         }, 1, &spec, nil, nil)
+    }
+}
+
+extension Shortcut {
+    /// 메뉴 항목 오른쪽에 시스템 방식으로 붙일 키. 제목 뒤에 공백으로 붙이던 표기와 달리 오른쪽 정렬되고,
+    /// VoiceOver 도 "Option-Tab" 처럼 다른 메뉴와 같은 방식으로 읽는다. 표현할 수 없는 키면 nil.
+    var menuKeyEquivalent: (key: String, modifiers: NSEvent.ModifierFlags)? {
+        var modifiers: NSEvent.ModifierFlags = []
+        if carbonModifiers & UInt32(controlKey) != 0 { modifiers.insert(.control) }
+        if carbonModifiers & UInt32(optionKey) != 0 { modifiers.insert(.option) }
+        if carbonModifiers & UInt32(shiftKey) != 0 { modifiers.insert(.shift) }
+        if carbonModifiers & UInt32(cmdKey) != 0 { modifiers.insert(.command) }
+        let functionKeys: [Int: Int] = [
+            kVK_Tab: 0x09, kVK_Space: 0x20, kVK_Return: 0x0D, kVK_Escape: 0x1B, kVK_Delete: 0x08,
+            kVK_ForwardDelete: NSDeleteFunctionKey, kVK_LeftArrow: NSLeftArrowFunctionKey,
+            kVK_RightArrow: NSRightArrowFunctionKey, kVK_UpArrow: NSUpArrowFunctionKey, kVK_DownArrow: NSDownArrowFunctionKey,
+            kVK_Home: NSHomeFunctionKey, kVK_End: NSEndFunctionKey, kVK_PageUp: NSPageUpFunctionKey, kVK_PageDown: NSPageDownFunctionKey,
+            kVK_F1: NSF1FunctionKey, kVK_F2: NSF2FunctionKey, kVK_F3: NSF3FunctionKey, kVK_F4: NSF4FunctionKey,
+            kVK_F5: NSF5FunctionKey, kVK_F6: NSF6FunctionKey, kVK_F7: NSF7FunctionKey, kVK_F8: NSF8FunctionKey,
+            kVK_F9: NSF9FunctionKey, kVK_F10: NSF10FunctionKey, kVK_F11: NSF11FunctionKey, kVK_F12: NSF12FunctionKey,
+        ]
+        if let code = functionKeys[Int(keyCode)], let scalar = UnicodeScalar(code) {
+            return (String(Character(scalar)), modifiers)
+        }
+        let name = KeyNames.name(for: keyCode)
+        guard name.count == 1 else { return nil }
+        return (name.lowercased(), modifiers)
     }
 }

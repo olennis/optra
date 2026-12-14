@@ -69,6 +69,9 @@ final class ScrollController: NSObject, NSWindowDelegate {
     private var timer: Timer?
     private var lastTick = Date()
     private var lastG: Date?
+    /// 스크롤 모드를 켜기 전 포인터 자리와, 마지막으로 옮겨 둔 자리 (CoreGraphics 좌표). 끝낼 때 되돌리는 데 쓴다.
+    private var pointerBefore: CGPoint?
+    private var pointerWarpedTo: CGPoint?
 
     func toggle() {
         switch phase {
@@ -85,8 +88,12 @@ final class ScrollController: NSObject, NSWindowDelegate {
         }
         guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else { return }
         phase = .scanning
+        pointerBefore = CGEvent(source: nil)?.location
+        pointerWarpedTo = nil
         DispatchQueue.global(qos: .userInteractive).async {
+            let start = DispatchTime.now()
             let result = ScrollScanner.areas(app: app)
+            Log.scan.debug("scroll areas=\(result.areas.count) ms=\(Log.milliseconds(since: start))")
             Task { @MainActor in self.present(result.areas, windowFrame: result.windowFrame) }
         }
     }
@@ -101,7 +108,10 @@ final class ScrollController: NSObject, NSWindowDelegate {
         guard !found.isEmpty,
               let screen = NSScreen.screens.first(where: { s in center.map { cgFrame(s).contains($0) } ?? false })
                 ?? NSScreen.main ?? NSScreen.screens.first else {
+            // 맨 앞 앱에 창이 없다 (Finder 바탕화면만 있는 경우 등)
             phase = .closed
+            pointerBefore = nil
+            ToastCenter.shared.show(.noScrollWindow)
             return
         }
         let screenFrame = cgFrame(screen)
@@ -132,6 +142,18 @@ final class ScrollController: NSObject, NSWindowDelegate {
         held = [:]
         pending = .zero
         panel?.orderOut(nil)
+        restorePointer()
+    }
+
+    /// 포인터를 스크롤 모드 전 자리로 바로 되돌린다. 그사이 마우스를 직접 움직였거나 그 자리가 화면 밖이면 그대로 둔다.
+    private func restorePointer() {
+        defer { pointerBefore = nil; pointerWarpedTo = nil }
+        guard let destination = PointerRestore.destination(original: pointerBefore, warpedTo: pointerWarpedTo,
+                                                           current: CGEvent(source: nil)?.location,
+                                                           screens: SwitcherDisplay.all().map(\.frame)) else { return }
+        CGWarpMouseCursorPosition(destination)
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: destination, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
     }
 
     private func makePanel() -> SwitcherPanel {
@@ -159,6 +181,7 @@ final class ScrollController: NSObject, NSWindowDelegate {
 
     /// 스크롤 입력은 포인터 아래의 영역이 받으므로 포인터를 영역 가운데로 옮긴다.
     private func movePointer() {
+        pointerWarpedTo = target
         CGWarpMouseCursorPosition(target)
         CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: target, mouseButton: .left)?
             .post(tap: .cghidEventTap)
@@ -261,6 +284,7 @@ final class ScrollController: NSObject, NSWindowDelegate {
 
 struct ScrollOverlay: View {
     @ObservedObject var model: ScrollModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -268,10 +292,10 @@ struct ScrollOverlay: View {
             if model.areas.indices.contains(model.index) {
                 let frame = model.areas[model.index]
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.accentColor, lineWidth: 3)
+                    .strokeBorder(Color.unmouseBrand, lineWidth: 3)
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)
-                    .animation(.snappy(duration: 0.2), value: model.index)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: model.index)
             }
             VStack {
                 Spacer()

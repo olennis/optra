@@ -71,12 +71,22 @@ final class SwitcherController: NSObject, NSWindowDelegate {
                      NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didHideApplicationNotification,
                      NSWorkspace.didUnhideApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.scheduleRefresh(captureThumbnails: true) }
+                Task { @MainActor in self?.requestPrewarm() }
             }
         }
         // 열린 채로 데스크탑이 바뀌면(⌃⌘→, 트랙패드 스와이프) 그 데스크탑의 윈도우로 다시 채운다.
+        // 바탕화면은 데스크탑·화면 구성이 바뀔 때만 다시 찍는다 (앱을 바꿀 때마다 찍지 않는다).
         center.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.followSpaceChange() }
+            Task { @MainActor in
+                self?.model.wallpaperNeedsRefresh = true
+                self?.followSpaceChange()
+            }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.model.wallpaperNeedsRefresh = true
+                self?.requestPrewarm()
+            }
         }
         // 새 윈도우·제목 변경 등 알림이 오지 않는 변화는 주기적으로 따라잡는다 (목록만, 캡처는 안 함).
         timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
@@ -85,8 +95,23 @@ final class SwitcherController: NSObject, NSWindowDelegate {
         scheduleRefresh(captureThumbnails: true)
     }
 
+    private var prewarmWork: DispatchWorkItem?
+    /// 앱을 연달아 바꿀 때(⌘Tab 여러 번 등) 마지막 한 번만 찍도록 모아서 기다리는 시간
+    nonisolated private static let prewarmDebounce: TimeInterval = 1.0
+
+    /// 미리 찍기를 예약한다. 그사이 또 요청이 오면 처음부터 다시 기다린다.
+    private func requestPrewarm(after delay: TimeInterval = SwitcherController.prewarmDebounce) {
+        prewarmWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.scheduleRefresh(captureThumbnails: true, delay: 0) }
+        }
+        prewarmWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
     private func scheduleRefresh(captureThumbnails: Bool, delay: TimeInterval = 0.3) {
-        guard phase == .closed else { return }
+        // 선택기를 꺼 두었으면 백그라운드 수집·캡처를 하지 않는다.
+        guard phase == .closed, Feature.switcher.isEnabled() else { return }
         if refreshing {
             refreshPending = refreshPending || captureThumbnails
             return
@@ -162,6 +187,7 @@ final class SwitcherController: NSObject, NSWindowDelegate {
         // 접힌 상태(카드가 실제 윈도우와 같은 자리·크기)를 확실히 먼저 그려 둔다.
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.displayIfNeeded()
+        if reduceMotion { panel.alphaValue = 0 } // 펼쳐진 모습으로 바로 나타난다 (expandCards)
         panel.makeKeyAndOrderFront(nil)
         phase = .open
         openedSpace = Self.activeSpace()
@@ -169,9 +195,23 @@ final class SwitcherController: NSObject, NSWindowDelegate {
 
         // 카드가 실제 윈도우 위에 겹쳐진 상태에서 곧바로 Mission Control 배치로 펼쳐진다.
         // (접힌 상태가 먼저 한 번 그려져야 그 자리에서 출발하는 애니메이션이 된다)
-        DispatchQueue.main.async {
-            withAnimation(Self.expandAnimation) { self.model.expanded = true }
+        DispatchQueue.main.async { self.expandCards() }
+    }
+
+    /// 손쉬운 사용 > 동작 줄이기: 카드가 날아다니지 않고 제자리에서 나타나고 사라진다 (투명도만).
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private static let fadeDuration = 0.15
+
+    private func expandCards() {
+        guard reduceMotion else {
+            withAnimation(Self.expandAnimation) { model.expanded = true }
+            return
         }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { model.expanded = true }
+        guard let panel else { return }
+        NSAnimationContext.runAnimationGroup { $0.duration = Self.fadeDuration; panel.animator().alphaValue = 1 }
     }
 
     /// 처음 펼칠 디스플레이: 지금 쓰고 있는 윈도우가 있는 화면. 없으면 메뉴 막대가 활성인 화면.
@@ -240,14 +280,18 @@ final class SwitcherController: NSObject, NSWindowDelegate {
             // 애니메이션이 끝날 때 실제 윈도우가 이미 맨 앞에 와 있도록 먼저 전환한다.
             DispatchQueue.global(qos: .userInteractive).async { WindowFocuser.focus(target) }
         }
-        withAnimation(.easeInOut(duration: Self.collapseDuration)) { model.expanded = false }
+        if reduceMotion, let panel {
+            NSAnimationContext.runAnimationGroup { $0.duration = Self.fadeDuration; panel.animator().alphaValue = 0 }
+        } else {
+            withAnimation(.easeInOut(duration: Self.collapseDuration)) { model.expanded = false }
+        }
         steppedAside = false
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.collapseDuration + 0.02) {
             self.panel?.orderOut(nil)
             self.panel?.alphaValue = 1
             self.model.endSearch()
             self.phase = .closed
-            self.scheduleRefresh(captureThumbnails: true, delay: 0.4) // 전환 결과를 다음 번을 위해 찍어 둔다
+            self.requestPrewarm(after: 0.4) // 전환 결과를 다음 번을 위해 찍어 둔다
         }
     }
 
@@ -376,7 +420,11 @@ final class SwitcherController: NSObject, NSWindowDelegate {
         steppedAside = true
         model.stopLiveThumbnails()
         model.endSearch()
-        withAnimation(.easeOut(duration: Self.stepAsideDuration)) { model.expanded = false }
+        if reduceMotion {
+            panel?.alphaValue = 0
+        } else {
+            withAnimation(.easeOut(duration: Self.stepAsideDuration)) { model.expanded = false }
+        }
         // 다 접히면 화면에서 뺀다 (모든 데스크탑에 붙어 있어 넘기는 동안 양쪽에 그려지지 않도록). 키 입력은 유지한다.
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.stepAsideDuration) {
             guard self.steppedAside else { return }
@@ -407,13 +455,11 @@ final class SwitcherController: NSObject, NSWindowDelegate {
         }
         panel?.contentView?.layoutSubtreeIfNeeded()
         panel?.displayIfNeeded()
-        panel?.alphaValue = 1
+        panel?.alphaValue = reduceMotion ? 0 : 1
         panel?.makeKeyAndOrderFront(nil)
         model.startLiveThumbnails(maxPixelSize: Self.thumbnailPixels)
         // 접힌 상태(카드가 실제 윈도우 자리)가 한 번 그려진 다음 펼친다.
-        DispatchQueue.main.async {
-            withAnimation(Self.expandAnimation) { self.model.expanded = true }
-        }
+        DispatchQueue.main.async { self.expandCards() }
     }
 
     // MARK: 키 처리
@@ -475,9 +521,19 @@ enum Preferences {
     static let includeOtherSpaces = "includeOtherSpaces"
     static let showMenuBarIcon = "showMenuBarIcon"
 
-    static func registerDefaults() {
+    static let settingsTab = "settingsTab"
+    /// 앱마다 같은 글자 쓰기 (기본 꺼짐)
+    static let fixedAppLetters = "fixedAppLetters"
+    /// 시작 안내를 봤는지 (어떤 방식으로 닫든 기록)
+    static let onboardingSeen = "onboardingSeen"
+
+    /// 기본값은 등록만 하고 실제 설정 파일에는 쓰지 않는다 (사용자가 바꾼 값만 저장된다).
+    static func registerDefaults(_ defaults: UserDefaults = .standard) {
         // 선택기는 기본으로 지금 데스크탑의 윈도우만 보여 준다. 다른 데스크탑은 설정에서 켠다.
-        UserDefaults.standard.register(defaults: [includeMinimized: true, includeOtherSpaces: false, showMenuBarIcon: true])
+        var values: [String: Any] = [includeMinimized: true, includeOtherSpaces: false, showMenuBarIcon: true,
+                                     fixedAppLetters: false]
+        values.merge(Feature.registrationDefaults) { current, _ in current }
+        defaults.register(defaults: values)
     }
 }
 

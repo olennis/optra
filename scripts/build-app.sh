@@ -22,7 +22,8 @@ cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # 인증서가 없으면 ad-hoc 서명 (이 경우 빌드할 때마다 권한을 다시 허용해야 함).
 IDENTITY="${CODESIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk '/Apple Development|Developer ID Application/ {print $2; exit}')}"
 codesign --force --sign "${IDENTITY:--}" "$APP"
-echo "Built $APP (signed: ${IDENTITY:-ad-hoc})"
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist) ($(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Resources/Info.plist))"
+echo "Built $APP $VERSION (signed: ${IDENTITY:-ad-hoc})"
 
 TARGET="$APP"
 for arg in "$@"; do

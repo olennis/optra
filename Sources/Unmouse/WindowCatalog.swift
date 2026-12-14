@@ -19,6 +19,10 @@ struct WindowInfo: Identifiable {
     let ax: AXUIElement?
     /// 정렬 키 (작을수록 앞)
     let rank: Int
+    /// 앱별 고정 글자에 쓴다
+    var bundleID: String? = nil
+    /// CFBundleName (현지화되지 않은 이름: "카카오톡" 대신 "KakaoTalk"). 고정 글자 후보에 쓴다.
+    var bundleName: String? = nil
 
     var aspectRatio: CGFloat {
         guard frame.height > 0 else { return 1.6 }
@@ -49,12 +53,20 @@ final class WindowCatalog {
     /// 마지막 전체 수집 결과. 단축키를 누른 순간에는 이것을 바탕으로 즉시 목록을 만든다.
     private var cache: [WindowInfo]?
 
+    /// 전체 수집은 한 번에 하나만 돈다 (주기 갱신·열기·데스크탑 전환이 겹쳐도 AX 호출이 중복되지 않게).
+    private let flight = SingleFlight<[WindowInfo]>()
+
     /// 전체 수집(수십 ms, AX 호출 포함)을 하고 결과를 캐시에 넣는다. 백그라운드 스레드에서 호출한다.
+    /// 이미 돌고 있는 수집이 있으면 끝날 때까지 기다리고, 그 뒤에 시작된 수집 결과가 있으면 그대로 쓴다.
     @discardableResult
     func refresh() -> [WindowInfo] {
-        let all = list(includeMinimized: true, includeOtherSpaces: true)
-        lock.lock(); cache = all; lock.unlock()
-        return all
+        flight.run {
+            let start = DispatchTime.now()
+            let all = list(includeMinimized: true, includeOtherSpaces: true)
+            lock.lock(); cache = all; lock.unlock()
+            Log.catalog.debug("refresh windows=\(all.count) ms=\(Log.milliseconds(since: start))")
+            return all
+        }
     }
 
     /// 지연 없는 목록: 캐시해 둔 윈도우 정보에 "지금 이 순간"의 위치·앞뒤 순서만 다시 입힌다 (1~2ms).
@@ -76,7 +88,8 @@ final class WindowCatalog {
                 rank = 1_000_000 + Int(w.id % 1000)
             }
             return WindowInfo(id: w.id, pid: w.pid, appName: w.appName, title: w.title, icon: w.icon,
-                              frame: e.frame, location: location, ax: w.ax, rank: rank)
+                              frame: e.frame, location: location, ax: w.ax, rank: rank,
+                              bundleID: w.bundleID, bundleName: w.bundleName)
         }
     }
 
@@ -94,6 +107,7 @@ final class WindowCatalog {
     }
 
     func list(includeMinimized: Bool, includeOtherSpaces: Bool) -> [WindowInfo] {
+        CaptureStats.addWindowList()
         let entries = cgEntries()
         let trusted = AXIsProcessTrusted()
         let spaces = SpaceMap.current()
@@ -167,7 +181,8 @@ final class WindowCatalog {
         return entries.filter { $0.onScreen && $0.frame.height >= 100 }.map { e in
             WindowInfo(id: e.wid, pid: e.pid, appName: app.localizedName ?? e.ownerName,
                        title: e.name ?? "", icon: app.icon, frame: e.frame,
-                       location: .visible, ax: nil, rank: e.zIndex)
+                       location: .visible, ax: nil, rank: e.zIndex,
+                       bundleID: app.bundleIdentifier, bundleName: app.bundleName)
         }
     }
 
@@ -239,7 +254,8 @@ final class WindowCatalog {
             rank += entry.onScreen ? 0 : Int(entry.wid % 1000)
             windows.append(WindowInfo(id: entry.wid, pid: pid, appName: app.localizedName ?? entry.ownerName,
                                       title: title, icon: app.icon, frame: entry.frame,
-                                      location: location, ax: element, rank: rank))
+                                      location: location, ax: element, rank: rank,
+                                      bundleID: app.bundleIdentifier, bundleName: app.bundleName))
         }
         return windows
     }
@@ -267,6 +283,13 @@ final class WindowCatalog {
     }
 }
 
+extension NSRunningApplication {
+    /// 앱 번들의 CFBundleName (없으면 nil)
+    var bundleName: String? {
+        bundleURL.flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "CFBundleName") as? String }
+    }
+}
+
 // MARK: - 윈도우 활성화
 
 enum WindowFocuser {
@@ -280,9 +303,11 @@ enum WindowFocuser {
         var psn = ProcessSerialNumber()
         if GetProcessForPID(window.pid, &psn) == noErr {
             // 윈도우가 다른 Space에 있으면 그 Space로 전환까지 해 준다.
-            _ = _SLPSSetFrontProcessWithOptions(&psn, window.id, 0x200 /* userGenerated */)
+            let result = _SLPSSetFrontProcessWithOptions(&psn, window.id, 0x200 /* userGenerated */)
+            if result != .success { Log.focus.error("SLPSSetFrontProcess failed code=\(result.rawValue)") }
             makeKeyWindow(&psn, window.id)
         } else {
+            Log.focus.error("GetProcessForPID failed; falling back to activate")
             app?.activate()
         }
 

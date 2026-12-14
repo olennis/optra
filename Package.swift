@@ -18,6 +18,13 @@ let package = Package(
                 .linkedFramework("ScreenCaptureKit"),
                 .linkedFramework("ServiceManagement"),
             ]
-        )
+        ),
+        // 순수 로직 단위 테스트 (비공개 API·권한이 필요한 동작은 다루지 않는다): swift test
+        .testTarget(
+            name: "UnmouseTests",
+            dependencies: ["Unmouse"],
+            path: "Tests/UnmouseTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )
