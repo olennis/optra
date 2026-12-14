@@ -24,7 +24,8 @@ enum OnboardingPolicy {
     /// lastLaunchStatus 는 이전 버전도 실행할 때마다 기록했다. NSStatusItem… 은 메뉴 막대 아이콘 위치를 AppKit 이 저장한 것.
     static var existingUserKeys: Set<String> {
         var keys: Set<String> = [Preferences.includeMinimized, Preferences.includeOtherSpaces, Preferences.showMenuBarIcon,
-                                 Preferences.settingsTab, Preferences.fixedAppLetters, AppLetterStore.key, "lastLaunchStatus"]
+                                 Preferences.settingsTab, Preferences.fixedAppLetters, Preferences.blockDesktopGestures,
+                                 AppLetterStore.key, "lastLaunchStatus"]
         keys.formUnion(HotKeySlot.allCases.map(\.defaultsKey))
         keys.formUnion(Feature.allCases.map(\.defaultsKey))
         return keys

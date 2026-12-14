@@ -90,7 +90,7 @@
 "Previous Desktop" = "Previous Desktop";
 "Next Desktop" = "Next Desktop";
 "Switch windows, click, and scroll — all from the keyboard" = "Switch windows, click, and scroll — all from the keyboard";
-"Required for click hints, keyboard scroll, and switching desktops. The window switcher also needs it to show windows on other desktops, minimized windows, and window titles." = "Required for click hints, keyboard scroll, and switching desktops. The window switcher also needs it to show windows on other desktops, minimized windows, and window titles.";
+"Required for click hints, keyboard scroll, and switching desktops. The window switcher also needs it to show windows on other desktops, minimized windows, and window titles, and to hold back desktop swipes while it is open." = "Required for click hints, keyboard scroll, and switching desktops. The window switcher also needs it to show windows on other desktops, minimized windows, and window titles, and to hold back desktop swipes while it is open.";
 "“%@” needs Accessibility permission. Allow Unmouse under Permissions below (⌘1)." = "“%@” needs Accessibility permission. Allow Unmouse under Permissions below (⌘1).";
 "Without Accessibility permission, click hints, keyboard scroll, and desktop switching don't work, and the window switcher shows only windows on the current screen. Allow it under Permissions below (⌘1)." = "Without Accessibility permission, click hints, keyboard scroll, and desktop switching don't work, and the window switcher shows only windows on the current screen. Allow it under Permissions below (⌘1).";
 "Relaunch  ⌘3" = "Relaunch  ⌘3";
@@ -149,3 +149,5 @@
 "Version %@" = "Version %@";
 "Development build" = "Development build";
 "With “Use the same letter for each app” on in General, each app keeps its letter. A letter with a dashed border is standing in because another app already has that letter." = "With “Use the same letter for each app” on in General, each app keeps its letter. A letter with a dashed border is standing in because another app already has that letter.";
+"Block desktop swipes in the switcher" = "Block desktop swipes in the switcher";
+"While the window switcher is open, swiping left or right on the trackpad doesn't move to another desktop. Uses Accessibility permission to watch trackpad gestures only, not keys or the pointer." = "While the window switcher is open, swiping left or right on the trackpad doesn't move to another desktop. Uses Accessibility permission to watch trackpad gestures only, not keys or the pointer.";

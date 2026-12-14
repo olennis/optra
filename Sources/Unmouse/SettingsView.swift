@@ -277,6 +277,7 @@ private struct GeneralSettings: View {
     @AppStorage(Preferences.includeOtherSpaces) private var includeOtherSpaces = false
     @AppStorage(Preferences.showMenuBarIcon) private var showMenuBarIcon = true
     @AppStorage(Preferences.fixedAppLetters) private var fixedAppLetters = false
+    @AppStorage(Preferences.blockDesktopGestures) private var blockDesktopGestures = true
 
     var body: some View {
         Form {
@@ -308,6 +309,10 @@ private struct GeneralSettings: View {
                 Toggle(isOn: $fixedAppLetters) {
                     Text(L10n.text("Use the same letter for each app"))
                     Text(L10n.text("Each app keeps its letter, starting with the first letter of its name."))
+                }
+                Toggle(isOn: $blockDesktopGestures) {
+                    Text(L10n.text("Block desktop swipes in the switcher"))
+                    Text(L10n.text("While the window switcher is open, swiping left or right on the trackpad doesn't move to another desktop. Uses Accessibility permission to watch trackpad gestures only, not keys or the pointer."))
                 }
             }
             .disabled(model.featureEnabled[.switcher] != true)
@@ -449,7 +454,7 @@ private struct PermissionSettings: View {
             Section {
                 PermissionRow(
                     title: L10n.text("Accessibility"),
-                    detail: L10n.text("Required for click hints, keyboard scroll, and switching desktops. The window switcher also needs it to show windows on other desktops, minimized windows, and window titles."),
+                    detail: L10n.text("Required for click hints, keyboard scroll, and switching desktops. The window switcher also needs it to show windows on other desktops, minimized windows, and window titles, and to hold back desktop swipes while it is open."),
                     granted: model.accessibilityGranted,
                     shortcutKey: "1",
                     emphasized: model.blockedFeature != nil,

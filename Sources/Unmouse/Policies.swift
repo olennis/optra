@@ -224,6 +224,7 @@ enum Log {
     static let focus = Logger(subsystem: subsystem, category: "focus")
     static let desktop = Logger(subsystem: subsystem, category: "desktop")
     static let scan = Logger(subsystem: subsystem, category: "scan")
+    static let gesture = Logger(subsystem: subsystem, category: "gesture")
 
     static func milliseconds(since start: DispatchTime) -> Int {
         Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)

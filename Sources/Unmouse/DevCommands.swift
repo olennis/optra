@@ -23,6 +23,12 @@ enum DevCommands {
             // 개발용: 화면에 띄우지 않고 UI 를 PNG 로 렌더링한다.  Unmouse --snapshot <디렉터리>
             Snapshot.run(outputDirectory: CommandLine.arguments[index + 1])
             return true
+        } else if let index = CommandLine.arguments.firstIndex(of: "--log-gestures") {
+            // 개발용: 트랙패드 제스처 이벤트(종류 29·30)의 필드 값을 기록한다. 듣기만 하고 아무것도 막지 않는다.
+            //   Unmouse --log-gestures [초, 기본 30]  → 세 손가락 좌우·위아래, 두 손가락 페이지 넘기기, 핀치를 해 보며 값 확인
+            let seconds = CommandLine.arguments.count > index + 1 ? Double(CommandLine.arguments[index + 1]) ?? 30 : 30
+            GestureLog.run(app, seconds: seconds)
+            return true
         } else if let index = CommandLine.arguments.firstIndex(of: "--demo-feedback"), CommandLine.arguments.count > index + 1 {
             // 개발용: 시작 안내 창·토스트·메뉴 막대 배지·앱별 고정 글자 선택기를 목업으로 그린다 (설정·권한 변경 없음).
             let directory = CommandLine.arguments[index + 1]
@@ -105,6 +111,51 @@ enum SettingsWindowCheck {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { shoot(ArraySlice(SettingsTab.allCases)) }
         app.run()
+    }
+}
+
+/// 개발용: 제스처 이벤트 필드 기록. 창 제목·앱 이름·위치 등은 남기지 않고 이벤트 종류와 숫자 필드만 쓴다.
+/// 각 줄 끝의 judge 는 GestureBlocker 가 "선택기가 열려 있다면" 내릴 판단이다.
+@MainActor
+enum GestureLog {
+    static var tap: CFMachPort?
+    static var state = SwipeBlockState()
+    static let start = ProcessInfo.processInfo.systemUptime
+
+    static func run(_ app: NSApplication, seconds: Double) {
+        app.setActivationPolicy(.prohibited)
+        let mask = (CGEventMask(1) << CGEventMask(DockSwipeSample.gestureEventType))
+            | (CGEventMask(1) << CGEventMask(DockSwipeSample.dockControlEventType))
+        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
+                                          eventsOfInterest: mask, callback: { _, type, event, _ in
+            MainActor.assumeIsolated { GestureLog.record(type: type, event: event) }
+            return Unmanaged.passUnretained(event)
+        }, userInfo: nil) else {
+            print("could not create a listen-only gesture tap (trusted=\(AXIsProcessTrusted()))")
+            exit(1)
+        }
+        self.tap = tap
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        print("logging gesture events for \(Int(seconds))s (trusted=\(AXIsProcessTrusted())); fields \(DockSwipeSample.loggedFields)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { exit(0) }
+        app.run()
+    }
+
+    static func record(type: CGEventType, event: CGEvent) {
+        let raw = type.rawValue
+        guard raw == DockSwipeSample.gestureEventType || raw == DockSwipeSample.dockControlEventType else {
+            print("tap notice type=\(String(raw, radix: 16))")
+            return
+        }
+        let fields = DockSwipeSample.loggedFields.map { number -> String in
+            let value = CGEventField(rawValue: number).map { event.getIntegerValueField($0) } ?? 0
+            return "f\(number)=\(value)"
+        }
+        let sample = DockSwipeSample(event: event, type: raw)
+        let judge = state.handle(sample, isOpen: true, now: ProcessInfo.processInfo.systemUptime)
+        print(String(format: "t=%.3f ", ProcessInfo.processInfo.systemUptime - start)
+              + "type=\(raw) \(fields.joined(separator: " ")) dockSwipe=\(sample.isDockSwipe) phase=\(sample.phase) motion=\(sample.motion) judge=\(judge)")
     }
 }
 

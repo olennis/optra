@@ -192,6 +192,9 @@ final class SwitcherController: NSObject, NSWindowDelegate {
         phase = .open
         openedSpace = Self.activeSpace()
         spaceChangedWhileOpen = false
+        // 열려 있는 동안 트랙패드 좌우 스와이프로 데스크탑이 넘어가지 않게 한다 (설정에서 끄거나 권한이 없으면 예전처럼 따라간다).
+        // 데스크탑 이동 단축키로 비켜 둔 동안(steppedAside)에도 phase 는 .open 이라 그대로 켜져 있다.
+        GestureBlocker.shared.switcherDidOpen()
 
         // 카드가 실제 윈도우 위에 겹쳐진 상태에서 곧바로 Mission Control 배치로 펼쳐진다.
         // (접힌 상태가 먼저 한 번 그려져야 그 자리에서 출발하는 애니메이션이 된다)
@@ -268,6 +271,7 @@ final class SwitcherController: NSObject, NSWindowDelegate {
     func close(activating window: WindowInfo? = nil) {
         guard phase == .open else { return }
         phase = .closing
+        GestureBlocker.shared.switcherDidClose()
         model.stopLiveThumbnails()
         if let window {
             model.selectedID = window.id
@@ -526,12 +530,14 @@ enum Preferences {
     static let fixedAppLetters = "fixedAppLetters"
     /// 시작 안내를 봤는지 (어떤 방식으로 닫든 기록)
     static let onboardingSeen = "onboardingSeen"
+    /// 선택기가 열려 있는 동안 트랙패드 좌우 스와이프로 데스크탑이 넘어가지 않게 막기 (기본 켜짐)
+    static let blockDesktopGestures = "blockDesktopGestures"
 
     /// 기본값은 등록만 하고 실제 설정 파일에는 쓰지 않는다 (사용자가 바꾼 값만 저장된다).
     static func registerDefaults(_ defaults: UserDefaults = .standard) {
         // 선택기는 기본으로 지금 데스크탑의 윈도우만 보여 준다. 다른 데스크탑은 설정에서 켠다.
         var values: [String: Any] = [includeMinimized: true, includeOtherSpaces: false, showMenuBarIcon: true,
-                                     fixedAppLetters: false]
+                                     fixedAppLetters: false, blockDesktopGestures: true]
         values.merge(Feature.registrationDefaults) { current, _ in current }
         defaults.register(defaults: values)
     }

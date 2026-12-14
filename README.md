@@ -17,7 +17,7 @@ All of these shortcuts can be changed in Settings.
 
 ## Window switcher — `⌥Tab`
 
-Shows the windows on the desktop you are on as previews. Press the letter on a preview to jump straight to that window. To include windows from your other desktops, turn on “Include windows on other desktops” in Settings. If you move to another desktop while the switcher is open (`⌃⌘←` / `⌃⌘→` or a trackpad swipe), it folds away while macOS slides to that desktop, then opens again on that desktop's windows.
+Shows the windows on the desktop you are on as previews. Press the letter on a preview to jump straight to that window. To include windows from your other desktops, turn on “Include windows on other desktops” in Settings. While the switcher is open, swiping left or right on the trackpad doesn't move to another desktop, so a stray swipe can't pull the desktop out from under it (turn off “Block desktop swipes in the switcher” in Settings → General to allow it). To move on purpose, press `⌃⌘←` / `⌃⌘→`: the switcher folds away while macOS slides to that desktop, then opens again on that desktop's windows. Swipes up and down (Mission Control, App Exposé) and two-finger page swipes still work.
 
 With more than one display, the switcher opens on the display you are working on and shows only that display's windows. Press `` ` `` to move to the next display (`` ⇧` `` for the previous one). From anywhere, ``⌥` `` opens the switcher straight on the next display with its front window selected, so `Space` moves your focus there.
 
@@ -89,7 +89,7 @@ Settings has four tabs in its toolbar. Press `⌘⇧[` / `⌘⇧]` to move to th
 
 | Tab | What's there | Keys while the tab is shown |
 | --- | --- | --- |
-| General | Version, launch at login, menu bar icon, window switcher options (other desktops, minimized windows, same letter for each app), Show Welcome Again, Quit | |
+| General | Version, launch at login, menu bar icon, window switcher options (other desktops, minimized windows, same letter for each app, block desktop swipes), Show Welcome Again, Quit | |
 | Shortcuts | Turn the window switcher, click hints, and keyboard scroll on or off, and change every shortcut | `⌘R` / `⌘S` / `⌘[` / `⌘]` / `⌘E` / `⌘D`, then type a new shortcut, for the window switcher / next display / previous desktop / next desktop / click hints / keyboard scroll |
 | Permissions | Accessibility and Screen Recording, with a Relaunch button after allowing Screen Recording | `⌘1` / `⌘2` open the System Settings pane for each permission, `⌘3` relaunches |
 | Key Guide | The keys you can use inside the window switcher, click hints, and keyboard scroll | |
@@ -104,10 +104,12 @@ On first launch, a small welcome window lists the three features with their shor
 
 | Permission | Used for | Without it |
 | --- | --- | --- |
-| Accessibility | Click hints, keyboard scroll, windows on other desktops, minimized windows, and window titles | Click hints and scrolling are unavailable, and the switcher shows only the windows on the current screen |
+| Accessibility | Click hints, keyboard scroll, windows on other desktops, minimized windows, window titles, and holding back desktop swipes while the switcher is open | Click hints and scrolling are unavailable, and the switcher shows only the windows on the current screen |
 | Screen & System Audio Recording | Window preview images | App icons are shown instead of previews |
 
 After you grant the screen recording permission, relaunch Unmouse for it to take effect. Screen contents never leave your Mac.
+
+To hold back desktop swipes, Unmouse uses its Accessibility permission to watch trackpad gesture events — and only those: no keystrokes, pointer movement, or scrolling. It does so only while the window switcher is open and drops only left/right desktop swipes. Unmouse does not ask for Input Monitoring. Without Accessibility permission, or with the option turned off, a swipe moves to the next desktop and the switcher follows.
 
 ## Installation
 
@@ -127,6 +129,7 @@ scripts/build-app.sh --install --run
 
 - Unmouse uses a private framework (SkyLight) to bring windows on other desktops to the front. Its behavior may change with macOS updates, and the app cannot be distributed on the Mac App Store.
 - Only one of the window switcher, click hints, and keyboard scroll can be active at a time.
+- Holding back desktop swipes relies on undocumented details of trackpad gesture events. If a macOS update changes them, swipes are simply not held back (anything Unmouse can't recognize is let through), and the switcher follows the desktop as before.
 - While the window switcher is closed, Unmouse keeps previews ready by capturing only the windows on the desktop you are on, shortly after you switch apps. Windows on other desktops show how they last looked, or their app icon.
 - When something can't run, a short message appears at the bottom of the screen for a moment instead of nothing happening — for example when no clickable elements or no window to scroll are found, or when click hints or keyboard scroll are pressed while the window switcher is open. Searching for click targets that takes longer than a quarter second shows “Finding places to click…”. VoiceOver reads these messages aloud.
 - If a feature that is turned on needs Accessibility permission, or a shortcut could not be registered, the menu bar icon shows a small “!” and the top of its menu says why, with a button to open the right Settings tab.
