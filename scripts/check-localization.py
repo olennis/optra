@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = "DuoIcon" if (ROOT / "Sources/DuoIcon").exists() else "Unmouse"
+APP = "DuoIcon" if (ROOT / "Sources/DuoIcon").exists() else "Optra"
 SOURCE = ROOT / "Sources" / APP
 RESOURCES = SOURCE / "Resources"
 

@@ -1,15 +1,15 @@
 #!/bin/bash
-# Unmouse.app 번들을 만든다.  사용법: scripts/build-app.sh [--install] [--run]
+# Optra.app 번들을 만든다.  사용법: scripts/build-app.sh [--install] [--run]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP="build/Unmouse.app"
+APP="build/Optra.app"
 swift build -c release
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/Unmouse "$APP/Contents/MacOS/Unmouse"
-cp -R .build/release/Unmouse_Unmouse.bundle "$APP/Contents/Resources/"
+cp .build/release/Optra "$APP/Contents/MacOS/Optra"
+cp -R .build/release/Optra_Optra.bundle "$APP/Contents/Resources/"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 
 if [ ! -f build/AppIcon.icns ]; then
@@ -29,14 +29,14 @@ TARGET="$APP"
 for arg in "$@"; do
     case "$arg" in
         --install)
-            pkill -x Unmouse 2>/dev/null || true
-            rm -rf /Applications/Unmouse.app
-            cp -R "$APP" /Applications/Unmouse.app
-            TARGET=/Applications/Unmouse.app
+            pkill -x Optra 2>/dev/null || true
+            rm -rf /Applications/Optra.app
+            cp -R "$APP" /Applications/Optra.app
+            TARGET=/Applications/Optra.app
             echo "Installed to $TARGET"
             ;;
         --run)
-            pkill -x Unmouse 2>/dev/null || true
+            pkill -x Optra 2>/dev/null || true
             sleep 0.3
             open "$TARGET"
             ;;

@@ -1,4 +1,4 @@
-# Unmouse
+# Optra
 
 A macOS menu bar app that lets you use your Mac with the keyboard alone.
 Switching windows, clicking, scrolling — the three moments your hand used to reach for the mouse each become a single shortcut.
@@ -12,6 +12,8 @@ Switching windows, clicking, scrolling — the three moments your hand used to r
 | Keyboard scroll | `⌥J` | Scrolls the area you are looking at with `J` `K` `D` `U` |
 
 All of these shortcuts can be changed in Settings.
+
+> Optra was called **Unmouse** before. See [Coming from Unmouse](#coming-from-unmouse).
 
 ![Window switcher — open windows laid out as previews, each labeled with a letter](docs/images/switcher.png)
 
@@ -81,9 +83,9 @@ When you leave scroll mode, the pointer goes back to where it was, unless you mo
 
 ## Settings
 
-<img src="docs/images/settings.png" width="420" alt="Unmouse settings window — the Shortcuts tab, where each feature can be turned on or off and its shortcut changed">
+<img src="docs/images/settings.png" width="420" alt="Optra settings window — the Shortcuts tab, where each feature can be turned on or off and its shortcut changed">
 
-Open the settings window from **Settings…** (**설정…** in Korean) in the menu bar icon's menu, or by launching Unmouse again from Spotlight while it is already running. You don't need the mouse inside the settings window either.
+Open the settings window from **Settings…** (**설정…** in Korean) in the menu bar icon's menu, or by launching Optra again from Spotlight while it is already running. You don't need the mouse inside the settings window either.
 
 Settings has four tabs in its toolbar. Press `⌘⇧[` / `⌘⇧]` to move to the previous / next tab, and `esc` or `⌘W` to close the window.
 
@@ -96,7 +98,7 @@ Settings has four tabs in its toolbar. Press `⌘⇧[` / `⌘⇧]` to move to th
 
 - Turning a feature off releases its shortcut so other apps can use it, and hides it from the menu bar menu. Turning the window switcher off also turns off the next display shortcut.
 - If you set an `⌥` + letter shortcut that your keyboard layout uses to type a character (such as `@`), Settings points it out under that shortcut. The default shortcuts stay as they are.
-- If you hide the menu bar icon, Unmouse keeps running and its shortcuts still work. Launch Unmouse again from Spotlight to open Settings.
+- If you hide the menu bar icon, Optra keeps running and its shortcuts still work. Launch Optra again from Spotlight to open Settings.
 
 ## Permissions
 
@@ -107,9 +109,9 @@ On first launch, a small welcome window lists the three features with their shor
 | Accessibility | Click hints, keyboard scroll, windows on other desktops, minimized windows, window titles, and holding back desktop swipes while the switcher is open | Click hints and scrolling are unavailable, and the switcher shows only the windows on the current screen |
 | Screen & System Audio Recording | Window preview images | App icons are shown instead of previews |
 
-After you grant the screen recording permission, relaunch Unmouse for it to take effect. Screen contents never leave your Mac.
+After you grant the screen recording permission, relaunch Optra for it to take effect. Screen contents never leave your Mac.
 
-To hold back desktop swipes, Unmouse uses its Accessibility permission to watch trackpad gesture events — and only those: no keystrokes, pointer movement, or scrolling. It does so only while the window switcher is open and drops only left/right desktop swipes. Unmouse does not ask for Input Monitoring. Without Accessibility permission, or with the option turned off, a swipe moves to the next desktop and the switcher follows.
+To hold back desktop swipes, Optra uses its Accessibility permission to watch trackpad gesture events — and only those: no keystrokes, pointer movement, or scrolling. It does so only while the window switcher is open and drops only left/right desktop swipes. Optra does not ask for Input Monitoring. Without Accessibility permission, or with the option turned off, a swipe moves to the next desktop and the switcher follows.
 
 ## Installation
 
@@ -121,20 +123,29 @@ cd unmouse
 scripts/build-app.sh --install --run
 ```
 
-- With no arguments, the script only builds `build/Unmouse.app`.
-- `--install` copies it to `/Applications/Unmouse.app`, and `--run` launches the built app.
+- With no arguments, the script only builds `build/Optra.app`.
+- `--install` copies it to `/Applications/Optra.app`, and `--run` launches the built app.
 - If you have a code signing certificate (Apple Development or Developer ID), the app is signed with it and keeps its permissions across rebuilds. Without one it is ad-hoc signed, so you have to grant the permissions again after every build. Set the `CODESIGN_IDENTITY` environment variable to choose a certificate.
+
+### Coming from Unmouse
+
+Optra is the new name of Unmouse, and its bundle identifier changed from `app.unmouse.Unmouse` to `dev.dh.optra`.
+
+- **Settings carry over.** On its first launch Optra copies your Unmouse settings (shortcuts, options, letters) once. It never changes or deletes the Unmouse settings.
+- **Permissions do not.** macOS treats Optra as a new app, so allow it again under System Settings → Privacy & Security → **Accessibility** and **Screen & System Audio Recording**. You can remove the old Unmouse entries there.
+- **Launch at login** has to be turned on again in Settings → General if you used it.
+- Quit and delete `/Applications/Unmouse.app` so the two apps don't fight over the same shortcuts.
 
 ## Good to know
 
-- Unmouse uses a private framework (SkyLight) to bring windows on other desktops to the front. Its behavior may change with macOS updates, and the app cannot be distributed on the Mac App Store.
+- Optra uses a private framework (SkyLight) to bring windows on other desktops to the front. Its behavior may change with macOS updates, and the app cannot be distributed on the Mac App Store.
 - Only one of the window switcher, click hints, and keyboard scroll can be active at a time.
-- Holding back desktop swipes relies on undocumented details of trackpad gesture events. If a macOS update changes them, swipes are simply not held back (anything Unmouse can't recognize is let through), and the switcher follows the desktop as before.
-- While the window switcher is closed, Unmouse keeps previews ready by capturing only the windows on the desktop you are on, shortly after you switch apps. Windows on other desktops show how they last looked, or their app icon.
+- Holding back desktop swipes relies on undocumented details of trackpad gesture events. If a macOS update changes them, swipes are simply not held back (anything Optra can't recognize is let through), and the switcher follows the desktop as before.
+- While the window switcher is closed, Optra keeps previews ready by capturing only the windows on the desktop you are on, shortly after you switch apps. Windows on other desktops show how they last looked, or their app icon.
 - When something can't run, a short message appears at the bottom of the screen for a moment instead of nothing happening — for example when no clickable elements or no window to scroll are found, or when click hints or keyboard scroll are pressed while the window switcher is open. Searching for click targets that takes longer than a quarter second shows “Finding places to click…”. VoiceOver reads these messages aloud.
 - If a feature that is turned on needs Accessibility permission, or a shortcut could not be registered, the menu bar icon shows a small “!” and the top of its menu says why, with a button to open the right Settings tab.
 - With **Reduce motion** turned on in System Settings → Accessibility → Display, the window switcher fades in and out in place instead of flying the windows into position.
-- Diagnostics go to the unified log without window titles or typed keys: `log stream --predicate 'subsystem == "app.unmouse.Unmouse"'`.
+- Diagnostics go to the unified log without window titles or typed keys: `log stream --predicate 'subsystem == "dev.dh.optra"'`.
 
 ## Regenerating the screenshots
 
@@ -142,7 +153,7 @@ The screenshots in this document are not real screen captures: they are the app'
 
 ```sh
 swift build                                                    # developer modes such as --demo exist only in debug builds
-.build/debug/Unmouse --demo docs/images -AppleLanguages '(en)' # switcher, search, click hints, scroll, settings (Shortcuts tab)
+.build/debug/Optra --demo docs/images -AppleLanguages '(en)' # switcher, search, click hints, scroll, settings (Shortcuts tab)
 sips -Z 1728 docs/images/{switcher,search,hints,scroll}.png    # on a Retina display, scale the full-screen shots back to 1728 px wide
 ```
 
@@ -176,4 +187,4 @@ Versions follow [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`, 
 
 ## License
 
-Unmouse is released under the [MIT License](LICENSE).
+Optra is released under the [MIT License](LICENSE).

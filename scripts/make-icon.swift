@@ -31,7 +31,9 @@ func draw(_ px: Int) -> Data {
     }
     // 선택된 타일 위의 키 힌트 글자
     let font = NSFont.systemFont(ofSize: s * 0.16, weight: .heavy)
-    let text = NSAttributedString(string: "U", attributes: [.font: font, .foregroundColor: NSColor(red: 0.20, green: 0.32, blue: 0.92, alpha: 1)])
+    // Optra 의 머리글자 O. 색은 브랜드 파랑 #3350EB
+    let brand = NSColor(srgbRed: 0x33 / 255.0, green: 0x50 / 255.0, blue: 0xEB / 255.0, alpha: 1)
+    let text = NSAttributedString(string: "O", attributes: [.font: font, .foregroundColor: brand])
     let size = text.size()
     let tile = tiles[1].0
     text.draw(at: CGPoint(x: (tile.midX * s) - size.width / 2, y: (tile.midY * s) - size.height / 2))

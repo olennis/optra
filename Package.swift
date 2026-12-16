@@ -2,13 +2,13 @@
 import PackageDescription
 
 let package = Package(
-    name: "Unmouse",
+    name: "Optra",
     defaultLocalization: "en",
     platforms: [.macOS("26.0")],
     targets: [
         .executableTarget(
-            name: "Unmouse",
-            path: "Sources/Unmouse",
+            name: "Optra",
+            path: "Sources/Optra",
             resources: [.process("Resources")],
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
@@ -21,9 +21,9 @@ let package = Package(
         ),
         // 순수 로직 단위 테스트 (비공개 API·권한이 필요한 동작은 다루지 않는다): swift test
         .testTarget(
-            name: "UnmouseTests",
-            dependencies: ["Unmouse"],
-            path: "Tests/UnmouseTests",
+            name: "OptraTests",
+            dependencies: ["Optra"],
+            path: "Tests/OptraTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
     ]
