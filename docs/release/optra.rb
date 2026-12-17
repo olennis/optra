@@ -6,15 +6,14 @@
 # 배포할 때 바꿀 것:
 #   version  — Resources/Info.plist 의 CFBundleShortVersionString
 #   sha256   — scripts/release.sh 가 만든 build/release/Optra-<version>.dmg.sha256
-#   url/homepage — GitHub 저장소 이름을 optra 로 바꾸면 같이 바꾼다(지금은 olennis/unmouse).
 cask "optra" do
   version "0.0.0"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
 
-  url "https://github.com/olennis/unmouse/releases/download/v#{version}/Optra-#{version}.dmg"
+  url "https://github.com/olennis/optra/releases/download/v#{version}/Optra-#{version}.dmg"
   name "Optra"
   desc "Switch windows, click and scroll from the keyboard"
-  homepage "https://github.com/olennis/unmouse"
+  homepage "https://github.com/olennis/optra"
 
   livecheck do
     url :url

@@ -45,4 +45,4 @@ Screen contents never leave your Mac. Diagnostics go to the unified log without 
 
 **SHA-256** (`Optra-<version>.dmg`): `<sha256>`
 
-Full list of changes: [CHANGELOG.md](https://github.com/olennis/unmouse/blob/v<version>/CHANGELOG.md)
+Full list of changes: [CHANGELOG.md](https://github.com/olennis/optra/blob/v<version>/CHANGELOG.md)

@@ -79,4 +79,4 @@ scripts/release.sh --dry-run
 - **로그인 시 자동 실행**은 시스템 로그인 항목이라 옮겨지지 않는다. 쓰던 사람은 설정 → 일반에서 다시 켠다.
 - **두 앱을 함께 켜지 않는다**: 같은 단축키를 잡으려 해서 한쪽이 등록에 실패한다. Optra를 설치하면 `/Applications/Unmouse.app`을 끄고 지운다.
 - 로그 subsystem은 `dev.dh.optra`, 단축키 시그니처는 `'OPTR'`.
-- GitHub 저장소(`olennis/unmouse`)와 로컬 폴더 이름은 아직 바꾸지 않았다. 바꾸면 cask의 `url`·`homepage`, README의 `git clone` 줄, 릴리스 노트의 CHANGELOG 링크를 같이 고친다.
+- GitHub 저장소는 `olennis/unmouse` → `olennis/optra`로 바꿨다(2026-12-17). 옛 주소는 GitHub가 새 주소로 넘겨 준다. 로컬 폴더 이름(`unmouse`)은 아직 그대로다.

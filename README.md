@@ -118,8 +118,8 @@ To hold back desktop swipes, Optra uses its Accessibility permission to watch tr
 Requires macOS 26 or later and a Swift 6 toolchain (Xcode 26).
 
 ```sh
-git clone https://github.com/olennis/unmouse.git
-cd unmouse
+git clone https://github.com/olennis/optra.git
+cd optra
 scripts/build-app.sh --install --run
 ```
 
