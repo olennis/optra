@@ -22,18 +22,20 @@ struct SwitcherView: View {
     var onActivate: (WindowInfo) -> Void = { _ in }
     var onClose: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.overlayStyle) private var style
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Group {
                 if let wallpaper = model.wallpaper {
                     // Mission Control 처럼 바탕화면이 깔리고 그 위에 윈도우가 펼쳐진다.
+                    // 투명도 줄이기면 거의 불투명한 어두운 막으로 덮는다.
                     Image(decorative: wallpaper, scale: 1)
                         .resizable()
-                    Color.black.opacity(0.22)
+                    Color.black.opacity(style.wallpaperDim)
                 } else {
                     VisualEffectBackground()
-                    Color.black.opacity(0.38)
+                    Color.black.opacity(style.blurDim)
                 }
             }
             .opacity(model.expanded ? 1 : 0)
@@ -85,7 +87,8 @@ struct SwitcherView: View {
                 // 닫힐 때만 이동할 윈도우를 맨 위로 올린다.
                 .zIndex(window.id == model.raisedID ? 2_000_000 : Double(1_000_000 - min(window.rank, 999_999)))
                 .onTapGesture { onActivate(window) }
-                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                // 동작 줄이기면 크기를 바꾸지 않고 나타나고 사라진다.
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
             }
         }
     }
@@ -110,7 +113,8 @@ struct SwitcherView: View {
                 )
                 Spacer(minLength: 0)
             }
-            LegendBar(isSearching: model.isSearching, displayStatus: displayStatus)
+            LegendBar(isSearching: model.isSearching, displayStatus: displayStatus,
+                      usesDigits: model.hints.values.contains { $0.first?.isNumber == true })
                 .padding(.bottom, 16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -135,6 +139,7 @@ struct WindowCard: View {
     var hintChanged = false
     let isSelected: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.overlayStyle) private var style
 
     private let corner = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
@@ -159,8 +164,12 @@ struct WindowCard: View {
         }
         .clipShape(corner)
         .overlay {
-            corner.strokeBorder(isSelected ? Color.optraBrand : .white.opacity(0.18),
+            corner.strokeBorder(isSelected ? Color.optraBrand : .white.opacity(style.cardBorder),
                                 lineWidth: isSelected ? 4 : 1)
+        }
+        .overlay {
+            // 브랜드 파랑은 그대로 두고 바깥에 흰 보조 테두리를 하나 더 그려 어두운 배경에서도 테두리가 보이게 한다.
+            if isSelected { BrandHalo(cornerRadius: 12, opacity: style.brandHalo) }
         }
         .overlay(alignment: .topLeading) {
             if let hint {
@@ -171,7 +180,7 @@ struct WindowCard: View {
                     .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(hintChanged ? .white.opacity(0.85) : .white.opacity(0.35),
+                            .strokeBorder(hintChanged ? .white.opacity(0.85) : .white.opacity(style.increaseContrast ? 1 : 0.35),
                                           style: StrokeStyle(lineWidth: hintChanged ? 1.5 : 1, dash: hintChanged ? [3, 2.5] : []))
                     }
                     .padding(8)
@@ -193,6 +202,7 @@ struct WindowCard: View {
 struct WindowLabel: View {
     let window: WindowInfo
     let isSelected: Bool
+    @Environment(\.overlayStyle) private var style
 
     /// 선택된 이름표는 시스템 강조색과 무관하게 브랜드 파랑 위에 흰 글자 (어떤 강조색 설정에서도 대비 4.5:1 이상)
     private var selectedText: Color { .white }
@@ -210,7 +220,7 @@ struct WindowLabel: View {
                 .layoutPriority(1)
             if !window.title.isEmpty, window.title != window.appName {
                 Text(window.title)
-                    .foregroundStyle(isSelected ? selectedText.opacity(0.85) : .secondary)
+                    .foregroundStyle(isSelected ? selectedText.opacity(0.85) : .primary.opacity(style.detailText))
             }
             if let badge {
                 Label(badge.text, systemImage: badge.symbol)
@@ -229,8 +239,13 @@ struct WindowLabel: View {
         .truncationMode(.tail)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(isSelected ? AnyShapeStyle(Color.optraBrand) : AnyShapeStyle(.clear), in: Capsule())
-        .shadow(color: .black.opacity(isSelected ? 0 : 0.7), radius: 3, y: 1) // 밝은 바탕화면 위에서도 읽히도록
+        // 선택 안 된 이름표도 어두운 캡슐을 깔아 그림자에만 기대지 않는다 (밝은 바탕화면에서도 흰 글자 4.5:1 이상).
+        .background(isSelected ? AnyShapeStyle(Color.optraBrand) : AnyShapeStyle(Color.black.opacity(style.labelBackdrop)),
+                    in: Capsule())
+        .overlay {
+            if style.increaseContrast { Capsule().strokeBorder(.white, lineWidth: 1) }
+        }
+        .shadow(color: .black.opacity(isSelected || style.reduceTransparency ? 0 : 0.5), radius: 3, y: 1)
         .animation(.snappy(duration: 0.16), value: isSelected)
     }
 
@@ -250,28 +265,43 @@ extension Color {
     static let optraBrand = Color(.sRGB, red: 0x33 / 255, green: 0x50 / 255, blue: 0xEB / 255)
 }
 
+/// 브랜드 파랑 테두리 바깥에 1pt 흰 보조 테두리. #3350EB 는 어두운 앱(#1E1E1E) 위에서 대비 약 2.8:1 이라
+/// 색을 바꾸지 않고 흰 테두리로 3:1 이상을 맞춘다 (apple-design 리뷰 D-04). 대비 증가면 흰색 100%.
+struct BrandHalo: View {
+    let cornerRadius: CGFloat
+    let opacity: Double
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius + 1, style: .continuous)
+            .strokeBorder(.white.opacity(opacity), lineWidth: 1)
+            .padding(-1)
+            .allowsHitTesting(false)
+    }
+}
+
 // MARK: - 상단 검색 바
 
 struct SearchBar: View {
     @ObservedObject var model: SwitcherModel
+    @Environment(\.overlayStyle) private var style
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary.opacity(style.detailText))
             ZStack(alignment: .leading) {
                 SearchField(text: $model.query, isActive: model.isSearching)
                     .opacity(model.isSearching ? 1 : 0)
                 if !model.isSearching {
                     Text(L10n.text("Search windows"))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary.opacity(style.detailText))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if model.isSearching {
                 Text(L10n.format("Windows: %d", model.items.count))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(style.detailText))
                     .monospacedDigit()
             } else {
                 KeyCap("/")
@@ -280,7 +310,7 @@ struct SearchBar: View {
         .font(.system(size: 17))
         .padding(.horizontal, 18)
         .frame(width: 480, height: 46)
-        .glassEffect(.regular, in: .capsule)
+        .overlayCapsule()
     }
 }
 
@@ -336,6 +366,8 @@ struct SearchField: NSViewRepresentable {
 struct LegendBar: View {
     let isSearching: Bool
     var displayStatus: String? = nil
+    /// 창이 26개를 넘어 숫자 글자도 쓰는 중이면 범위에 0 – 9 를 함께 보여 준다
+    var usesDigits = false
 
     var body: some View {
         HStack(spacing: 18) {
@@ -344,42 +376,32 @@ struct LegendBar: View {
                     .fontWeight(.medium)
                     .lineLimit(1)
                     .fixedSize()
-                if !isSearching { item(["`"], L10n.text("Next display")) }
+                if !isSearching { LegendItem(["`"], L10n.text("Next display")) }
             }
             if isSearching {
-                item(["←", "↑", "↓", "→"], L10n.text("Navigate"))
-                item(["↩"], L10n.text("Select"))
-                item(["esc"], L10n.text("End search"))
+                LegendItem(["←", "↑", "↓", "→"], L10n.text("Navigate"))
+                LegendItem(["↩"], L10n.text("Select"))
+                LegendItem(["esc"], L10n.text("End search"))
             } else {
-                item(["A", "–", "Z"], L10n.text("Jump to window"))
-                item(["←", "↑", "↓", "→"], L10n.text("Navigate"))
-                item(["Space"], L10n.text("Select"))
-                item(["/"], L10n.text("Search"))
-                item(["⌘", ","], L10n.text("Settings"))
-                item(["esc"], L10n.text("Close"))
+                LegendItem(usesDigits ? KeyRange.lettersAndDigits : KeyRange.letters, L10n.text("Jump to window"))
+                LegendItem(["←", "↑", "↓", "→"], L10n.text("Navigate"))
+                LegendItem(["Space"], L10n.text("Select"))
+                LegendItem(["/"], L10n.text("Search"))
+                LegendItem(["⌘", ","], L10n.text("Settings"))
+                LegendItem(["esc"], L10n.text("Close"))
             }
         }
         .font(.callout)
         .padding(.horizontal, 20)
         .frame(height: 42)
-        .glassEffect(.regular, in: .capsule)
-    }
-
-    private func item(_ keys: [String], _ text: String) -> some View {
-        HStack(spacing: 4) {
-            ForEach(keys, id: \.self) { key in
-                if key == "–" { Text(key).foregroundStyle(.secondary) } else { KeyCap(key) }
-            }
-            Text(text)
-                .foregroundStyle(.secondary)
-                .padding(.leading, 2)
-        }
+        .overlayCapsule()
     }
 }
 
 struct KeyCap: View {
     let key: String
     init(_ key: String) { self.key = key }
+    @Environment(\.overlayStyle) private var style
 
     var body: some View {
         Text(key)
@@ -389,7 +411,7 @@ struct KeyCap: View {
             .background(.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(.primary.opacity(0.14), lineWidth: 1)
+                    .strokeBorder(.primary.opacity(style.keyCapBorder), lineWidth: 1)
             }
     }
 }
@@ -406,7 +428,7 @@ struct PermissionBanner: View {
         .font(.callout)
         .padding(.horizontal, 16)
         .frame(height: 36)
-        .glassEffect(.regular, in: .capsule)
+        .overlayCapsule()
     }
 }
 

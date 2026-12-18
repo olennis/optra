@@ -45,6 +45,8 @@ final class ScrollModel: ObservableObject {
     /// 패널 좌표계의 스크롤 영역들
     @Published var areas: [CGRect] = []
     @Published var index = 0
+    /// 스크롤 모드에서 쓰지 않는 키를 눌렀을 때 안내 막대 테두리를 잠깐 밝힌다 (apple-design 리뷰 D-08)
+    @Published var rejecting = false
 }
 
 @MainActor
@@ -196,8 +198,27 @@ final class ScrollController: NSObject, NSWindowDelegate {
         kVK_ANSI_H: CGPoint(x: -1, y: 0), kVK_LeftArrow: CGPoint(x: -1, y: 0),
     ]
 
+    /// 스크롤 모드가 쓰는 키 (방향 키·J/K/H/L 포함). 이 밖의 키는 조용히 버리지 않고 안내 막대로 알린다.
+    static let handledKeys: Set<Int> = Set(directions.keys).union([kVK_Escape, kVK_Tab, kVK_ANSI_D, kVK_ANSI_U, kVK_Space, kVK_ANSI_G])
+
+    private var rejectionWork: DispatchWorkItem?
+
+    private func flashRejection() {
+        rejectionWork?.cancel()
+        model.rejecting = true
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { withAnimation(.easeOut(duration: 0.15)) { self?.model.rejecting = false } }
+        }
+        rejectionWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
     private func keyDown(_ event: NSEvent) -> Bool {
         let code = Int(event.keyCode)
+        guard Self.handledKeys.contains(code) else {
+            if !event.isARepeat { flashRejection() }
+            return true // 스크롤 모드에서는 모든 키를 여기서 소비한다
+        }
         let shift = event.modifierFlags.contains(.shift)
         let pageHeight = areas.indices.contains(model.index) ? areas[model.index].height : 600
 
@@ -285,6 +306,7 @@ final class ScrollController: NSObject, NSWindowDelegate {
 struct ScrollOverlay: View {
     @ObservedObject var model: ScrollModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.overlayStyle) private var style
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -293,6 +315,8 @@ struct ScrollOverlay: View {
                 let frame = model.areas[model.index]
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(Color.optraBrand, lineWidth: 3)
+                    // 어두운 앱 위에서도 외곽선이 보이도록 바깥에 흰 보조 테두리 (색은 그대로, D-04)
+                    .overlay { BrandHalo(cornerRadius: 10, opacity: style.brandHalo) }
                     .frame(width: frame.width, height: frame.height)
                     .position(x: frame.midX, y: frame.midY)
                     .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: model.index)
@@ -300,17 +324,21 @@ struct ScrollOverlay: View {
             VStack {
                 Spacer()
                 HStack(spacing: 16) {
-                    legend(["J", "K"], L10n.text("Scroll"))
-                    legend(["D", "U"], L10n.text("Half page"))
-                    legend(["G", "G"], L10n.text("Top"))
-                    legend(["⇧", "G"], L10n.text("Bottom"))
-                    if model.areas.count > 1 { legend(["⇥"], L10n.text("Switch area")) }
-                    legend(["esc"], L10n.text("Exit"))
+                    LegendItem(["J", "K"], L10n.text("Scroll"))
+                    LegendItem(["H", "L"], L10n.text("Sideways"))
+                    LegendItem(["D", "U"], L10n.text("Half page"))
+                    LegendItem(["G", "G"], L10n.text("Top"))
+                    LegendItem(["⇧", "G"], L10n.text("Bottom"))
+                    if model.areas.count > 1 { LegendItem(["⇥"], L10n.text("Switch area")) }
+                    LegendItem(["esc"], L10n.text("Exit"))
                 }
                 .font(.callout)
                 .padding(.horizontal, 18)
                 .frame(height: 40)
-                .glassEffect(.regular, in: .capsule)
+                .overlayCapsule()
+                .overlay {
+                    if model.rejecting { Capsule().strokeBorder(.white, lineWidth: 2) }
+                }
                 .padding(.bottom, 110)
             }
             .frame(maxWidth: .infinity)
@@ -318,12 +346,5 @@ struct ScrollOverlay: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
-    }
-
-    private func legend(_ keys: [String], _ text: String) -> some View {
-        HStack(spacing: 4) {
-            ForEach(Array(keys.enumerated()), id: \.offset) { _, key in KeyCap(key) }
-            Text(text).foregroundStyle(.secondary).padding(.leading, 2)
-        }
     }
 }

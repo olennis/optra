@@ -50,7 +50,7 @@
 "Other Desktop" = "Other Desktop";
 "Permissions" = "Permissions";
 "Press a new shortcut…" = "Press a new shortcut…";
-"Press the letter on a preview to switch to that window" = "Press the letter on a preview to switch to that window";
+"Press the letter on a preview to switch to that window (0 – 9 too when there are more than 26 windows)" = "Press the letter on a preview to switch to that window (0 – 9 too when there are more than 26 windows)";
 "Quit Optra" = "Quit Optra";
 "Required for window previews. Without it, app icons are shown. Relaunch Optra after granting permission." = "Required for window previews. Without it, app icons are shown. Relaunch Optra after granting permission.";
 "Requires Accessibility permission. In apps such as Chrome, press the shortcut again if some web page elements are missing on the first try." = "Requires Accessibility permission. In apps such as Chrome, press the shortcut again if some web page elements are missing on the first try.";
@@ -104,7 +104,7 @@
 "Select All" = "Select All";
 "All features are turned off. Turn them on in Shortcuts." = "All features are turned off. Turn them on in Shortcuts.";
 "All permissions are allowed." = "All permissions are allowed.";
-"Click a shortcut, or press ⌘R, ⌘S, ⌘[, ⌘], ⌘E, or ⌘D, then type a new shortcut." = "Click a shortcut, or press ⌘R, ⌘S, ⌘[, ⌘], ⌘E, or ⌘D, then type a new shortcut.";
+"Click a shortcut, or press the ⌘ key shown under its name, then type a new shortcut." = "Click a shortcut, or press the ⌘ key shown under its name, then type a new shortcut.";
 "Desktops" = "Desktops";
 "Enabled" = "Enabled";
 "If your terminal uses ⌥ as Meta, Optra takes ⌥F and ⌥J (word movement) first." = "If your terminal uses ⌥ as Meta, Optra takes ⌥F and ⌥J (word movement) first.";
@@ -151,3 +151,11 @@
 "With “Use the same letter for each app” on in General, each app keeps its letter. A letter with a dashed border is standing in because another app already has that letter." = "With “Use the same letter for each app” on in General, each app keeps its letter. A letter with a dashed border is standing in because another app already has that letter.";
 "Block desktop swipes in the switcher" = "Block desktop swipes in the switcher";
 "While the window switcher is open, swiping left or right on the trackpad doesn't move to another desktop. Uses Accessibility permission to watch trackpad gestures only, not keys or the pointer." = "While the window switcher is open, swiping left or right on the trackpad doesn't move to another desktop. Uses Accessibility permission to watch trackpad gestures only, not keys or the pointer.";
+"Sideways" = "Sideways";
+"Small" = "Small";
+"Medium" = "Medium";
+"Large" = "Large";
+"Hint size" = "Hint size";
+"Size of the letters shown on buttons and links." = "Size of the letters shown on buttons and links.";
+"Quitting turns off all Optra shortcuts until you open Optra again." = "Quitting turns off all Optra shortcuts until you open Optra again.";
+"⌘%@ to change" = "⌘%@ to change";

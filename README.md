@@ -91,7 +91,7 @@ Settings has four tabs in its toolbar. Press `⌘⇧[` / `⌘⇧]` to move to th
 
 | Tab | What's there | Keys while the tab is shown |
 | --- | --- | --- |
-| General | Version, launch at login, menu bar icon, window switcher options (other desktops, minimized windows, same letter for each app, block desktop swipes), Show Welcome Again, Quit | |
+| General | Version, launch at login, menu bar icon, window switcher options (other desktops, minimized windows, same letter for each app, block desktop swipes), click hint size (Small / Medium / Large), Show Welcome Again, Quit | |
 | Shortcuts | Turn the window switcher, click hints, and keyboard scroll on or off, and change every shortcut | `⌘R` / `⌘S` / `⌘[` / `⌘]` / `⌘E` / `⌘D`, then type a new shortcut, for the window switcher / next display / previous desktop / next desktop / click hints / keyboard scroll |
 | Permissions | Accessibility and Screen Recording, with a Relaunch button after allowing Screen Recording | `⌘1` / `⌘2` open the System Settings pane for each permission, `⌘3` relaunches |
 | Key Guide | The keys you can use inside the window switcher, click hints, and keyboard scroll | |

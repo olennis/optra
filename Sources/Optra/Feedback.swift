@@ -215,7 +215,7 @@ struct ToastContent: View {
         .font(.callout)
         .padding(.horizontal, 16)
         .frame(height: ToastPolicy.height)
-        .glassEffect(.regular, in: .capsule)
+        .overlayCapsule()
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .combine)
     }

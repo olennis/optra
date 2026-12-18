@@ -180,8 +180,19 @@ struct TemporaryOverride {
 
 @MainActor
 final class HintModel: ObservableObject {
-    @Published var targets: [HintTarget] = []
+    @Published var targets: [HintTarget] = [] { didSet { layoutBadges() } }
     @Published var typed = ""
+    /// 맞지 않는 글자를 쳤을 때 남은 배지 테두리를 잠깐 밝힌다 (투명도만 바뀌어 동작 줄이기와 무관)
+    @Published var rejecting = false
+    /// 설정 > 일반 > 힌트 크기. 띄울 때마다 다시 읽는다.
+    @Published var size = HintSize.defaultValue { didSet { layoutBadges() } }
+    /// 힌트 id → 배지 가운데 (겹치지 않게 밀어 낸 자리). 글자를 칠 때 배지가 움직이지 않도록 전체 기준으로 한 번 정한다.
+    @Published private(set) var centers: [Int: CGPoint] = [:]
+
+    private func layoutBadges() {
+        let points = HintLayout.centers(frames: targets.map(\.frame), labels: targets.map(\.label), size: size)
+        centers = Dictionary(zip(targets.map(\.id), points), uniquingKeysWith: { a, _ in a })
+    }
 
     var matching: [HintTarget] { targets.filter { $0.label.hasPrefix(typed) } }
 }
@@ -197,12 +208,21 @@ final class HintController: NSObject, NSWindowDelegate {
     private var phase = Phase.closed
     private var panel: SwitcherPanel?
 
+    /// 훑기 요청 번호. 찾는 중에 취소하고 다시 눌렀을 때 앞선 결과가 늦게 와도 버린다.
+    private var scanGeneration = 0
+
     func toggle() {
         switch phase {
         case .open: close()
-        case .scanning: break
+        case .scanning: cancelScan() // 찾는 중에 다시 누르면 취소 (apple-design 리뷰 D-06)
         case .closed: show()
         }
+    }
+
+    private func cancelScan() {
+        phase = .closed
+        scanGeneration += 1
+        ToastCenter.shared.dismiss(.scanning)
     }
 
     private func show() {
@@ -213,15 +233,20 @@ final class HintController: NSObject, NSWindowDelegate {
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != getpid() else { return }
         phase = .scanning
+        scanGeneration += 1
+        let generation = scanGeneration
         // 훑기가 0.25초를 넘으면 찾는 중임을 알린다 (대부분은 그 전에 끝나 아무것도 뜨지 않는다).
         DispatchQueue.main.asyncAfter(deadline: .now() + HintController.loadingDelay) { [weak self] in
-            if self?.phase == .scanning { ToastCenter.shared.show(.scanning) }
+            if self?.phase == .scanning, self?.scanGeneration == generation { ToastCenter.shared.show(.scanning) }
         }
         DispatchQueue.global(qos: .userInteractive).async {
             let start = DispatchTime.now()
             let result = HintScanner.scan(app: app)
             Log.scan.debug("hints targets=\(result.frames.count) ms=\(Log.milliseconds(since: start))")
-            Task { @MainActor in self.present(result) }
+            Task { @MainActor in
+                guard self.scanGeneration == generation else { return } // 취소된 훑기
+                self.present(result)
+            }
         }
     }
 
@@ -260,6 +285,8 @@ final class HintController: NSObject, NSWindowDelegate {
                        label: pair.1)
         }
         model.typed = ""
+        model.rejecting = false
+        model.size = HintSize.current()
 
         let panel = self.panel ?? makePanel()
         self.panel = panel
@@ -310,12 +337,17 @@ final class HintController: NSObject, NSWindowDelegate {
             if !model.typed.isEmpty { model.typed.removeLast() }
             return true
         }
-        guard let letter = HintKey.all.prefix(26).first(where: { $0.keyCode == event.keyCode })?.label else { return true }
-        let next = model.typed + letter
-        let candidates = model.targets.filter { $0.label.hasPrefix(next) }
-        guard !candidates.isEmpty else { return true } // 없는 글자는 무시
-        model.typed = next
-        if let target = candidates.first, candidates.count == 1, target.label == next {
+        guard let letter = HintKey.all.prefix(26).first(where: { $0.keyCode == event.keyCode })?.label else {
+            if !event.isARepeat { flashRejection() }
+            return true
+        }
+        switch HintInput.next(typed: model.typed, letter: letter, labels: model.targets.map(\.label)) {
+        case .reject:
+            if !event.isARepeat { flashRejection() } // 없는 글자: 남은 배지를 잠깐 밝혀 알린다
+        case .narrow(let next):
+            model.typed = next
+        case .click(let label):
+            guard let target = model.targets.first(where: { $0.label == label }) else { return true }
             let flags = event.modifierFlags
             close()
             Clicker.click(at: target.clickPoint,
@@ -323,6 +355,18 @@ final class HintController: NSObject, NSWindowDelegate {
                           command: flags.contains(.command))
         }
         return true
+    }
+
+    private var rejectionWork: DispatchWorkItem?
+
+    private func flashRejection() {
+        rejectionWork?.cancel()
+        model.rejecting = true
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { withAnimation(.easeOut(duration: 0.15)) { self?.model.rejecting = false } }
+        }
+        rejectionWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 }
 
@@ -361,24 +405,24 @@ struct HintOverlay: View {
             Color.clear
             ForEach(model.targets) { target in
                 if target.label.hasPrefix(model.typed) {
-                    HintBadge(label: target.label, typedCount: model.typed.count)
-                        .position(x: target.frame.minX + min(target.frame.width / 2, 18),
-                                  y: target.frame.midY)
+                    HintBadge(label: target.label, typedCount: model.typed.count, size: model.size,
+                              rejecting: model.rejecting)
+                        .position(model.centers[target.id] ?? CGPoint(x: target.frame.midX, y: target.frame.midY))
                 }
             }
             VStack {
                 Spacer()
                 HStack(spacing: 16) {
-                    legend(["A", "–", "Z"], L10n.text("Click"))
-                    legend(["⇧"], L10n.text("Right-click"))
-                    legend(["⌘"], L10n.text("⌘-click"))
-                    legend(["⌫"], L10n.text("Delete"))
-                    legend(["esc"], L10n.text("Cancel"))
+                    LegendItem(KeyRange.letters, L10n.text("Click"))
+                    LegendItem(["⇧"], L10n.text("Right-click"))
+                    LegendItem(["⌘"], L10n.text("⌘-click"))
+                    LegendItem(["⌫"], L10n.text("Delete"))
+                    LegendItem(["esc"], L10n.text("Cancel"))
                 }
                 .font(.callout)
                 .padding(.horizontal, 18)
                 .frame(height: 40)
-                .glassEffect(.regular, in: .capsule)
+                .overlayCapsule()
                 .padding(.bottom, 110)
             }
             .frame(maxWidth: .infinity)
@@ -387,33 +431,29 @@ struct HintOverlay: View {
         .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
     }
-
-    private func legend(_ keys: [String], _ text: String) -> some View {
-        HStack(spacing: 4) {
-            ForEach(keys, id: \.self) { key in
-                if key == "–" { Text(key).foregroundStyle(.secondary) } else { KeyCap(key) }
-            }
-            Text(text).foregroundStyle(.secondary).padding(.leading, 2)
-        }
-    }
 }
 
 struct HintBadge: View {
     let label: String
     let typedCount: Int
+    var size = HintSize.defaultValue
+    /// 맞지 않는 글자를 쳤다: 테두리를 잠깐 밝힌다
+    var rejecting = false
+    @Environment(\.overlayStyle) private var style
 
     var body: some View {
         HStack(spacing: 0) {
             Text(label.prefix(typedCount)).foregroundStyle(.white.opacity(0.4))
             Text(label.dropFirst(typedCount)).foregroundStyle(.white)
         }
-        .font(.system(size: 12, weight: .bold, design: .rounded))
+        .font(.system(size: size.fontSize, weight: .bold, design: .rounded))
         .padding(.horizontal, 5)
-        .frame(minWidth: 20, minHeight: 19)
-        .background(.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .frame(minWidth: size.minWidth, minHeight: size.minHeight)
+        .background(.black.opacity(style.reduceTransparency ? 0.95 : 0.82),
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(.white.opacity(0.45), lineWidth: 1)
+                .strokeBorder(.white.opacity(rejecting ? 1 : style.badgeBorder), lineWidth: rejecting ? 2 : 1)
         }
         .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
         .fixedSize()

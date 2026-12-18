@@ -278,6 +278,7 @@ private struct GeneralSettings: View {
     @AppStorage(Preferences.showMenuBarIcon) private var showMenuBarIcon = true
     @AppStorage(Preferences.fixedAppLetters) private var fixedAppLetters = false
     @AppStorage(Preferences.blockDesktopGestures) private var blockDesktopGestures = true
+    @AppStorage(Preferences.hintSize) private var hintSize = HintSize.defaultValue.rawValue
 
     var body: some View {
         Form {
@@ -316,12 +317,30 @@ private struct GeneralSettings: View {
                 }
             }
             .disabled(model.featureEnabled[.switcher] != true)
+            Section(L10n.text("Click Hints")) {
+                Picker(selection: Binding(get: { HintSize(stored: hintSize) }, set: { hintSize = $0.rawValue })) {
+                    ForEach(HintSize.allCases, id: \.self) { size in Text(size.title).tag(size) }
+                } label: {
+                    Text(L10n.text("Hint size"))
+                    Text(L10n.text("Size of the letters shown on buttons and links."))
+                }
+                .pickerStyle(.segmented)
+            }
+            .disabled(model.featureEnabled[.hints] != true)
             Section {
                 HStack {
                     Button(L10n.text("Show Welcome Again")) { model.onShowWelcome?() }
                     Spacer()
-                    Button(L10n.text("Quit Optra")) { NSApp.terminate(nil) }
                 }
+            }
+            // 되돌릴 수 없는 종료는 무해한 버튼과 떨어뜨려 맨 끝 섹션에 둔다 (확인 대화상자는 넣지 않는다).
+            Section {
+                HStack {
+                    Spacer()
+                    Button(L10n.text("Quit Optra"), role: .destructive) { NSApp.terminate(nil) }
+                }
+            } footer: {
+                Text(L10n.text("Quitting turns off all Optra shortcuts until you open Optra again."))
             }
         }
     }
@@ -373,7 +392,7 @@ private struct ShortcutSettings: View {
                 Text(L10n.text("Desktops"))
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(L10n.text("Click a shortcut, or press ⌘R, ⌘S, ⌘[, ⌘], ⌘E, or ⌘D, then type a new shortcut."))
+                    Text(L10n.text("Click a shortcut, or press the ⌘ key shown under its name, then type a new shortcut."))
                     Text(L10n.text("Shortcuts of features that are turned off are free for other apps to use."))
                     Text(L10n.text("⌥ + letter shortcuts can overlap with typing special characters such as ƒ or ∆."))
                     Text(L10n.text("If your terminal uses ⌥ as Meta, Optra takes ⌥F and ⌥J (word movement) first."))
@@ -416,7 +435,8 @@ private struct ShortcutSettings: View {
             }
         } label: {
             Text(slot.title)
-            if recording { Text(L10n.text("esc to cancel")) }
+            // 녹화 키를 각 행에 바로 보여 준다 (각주의 나열 대신, D-07)
+            Text(recording ? L10n.text("esc to cancel") : L10n.format("⌘%@ to change", String(key).uppercased()))
         }
         .disabled(!model.isActive(slot))
         if let error = model.shortcutErrors[slot] {
@@ -572,7 +592,7 @@ private struct KeyGuideSettings: View {
         Form {
             Section {
                 usageRow(model.shortcut(.switcher).keySymbols, L10n.text("Open · when open, select the next window"))
-                usageRow(["A", "…", "Z"], L10n.text("Press the letter on a preview to switch to that window"))
+                usageRow(KeyRange.letters, L10n.text("Press the letter on a preview to switch to that window (0 – 9 too when there are more than 26 windows)"))
                 usageRow(["←", "↑", "↓", "→"], L10n.text("Move selection (also Tab / ⇧Tab)"))
                 usageRow(["Space"], L10n.text("Switch to selected window (also ↩)"))
                 usageRow(["/"], L10n.text("Search by app or window title (↩ to select while searching)"))
@@ -587,7 +607,7 @@ private struct KeyGuideSettings: View {
 
             Section {
                 usageRow(model.shortcut(.hints).keySymbols, L10n.text("Label buttons, links, and text fields in the current window"))
-                usageRow(["A", "…", "Z"], L10n.text("Type the label to click that spot"))
+                usageRow(KeyRange.letters, L10n.text("Type the label to click that spot"))
                 usageRow(["⇧"], L10n.text("Hold ⇧ with the last letter to right-click"))
                 usageRow(["⌘"], L10n.text("Hold ⌘ with the last letter to ⌘-click (e.g. open in a new tab)"))
                 usageRow(["⌫"], L10n.text("Delete one letter"))
@@ -621,7 +641,7 @@ private struct KeyGuideSettings: View {
         LabeledContent {
             HStack(spacing: 3) {
                 ForEach(Array(keys.enumerated()), id: \.offset) { _, key in
-                    if key == "…" { Text(key).foregroundStyle(.secondary) } else { KeyCap(key) }
+                    if key == KeyRange.dash { Text(key).foregroundStyle(.secondary) } else { KeyCap(key) }
                 }
             }
         } label: {

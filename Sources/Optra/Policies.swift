@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import os
+import SwiftUI
 
 // 시스템 상태에 기대지 않는 판단 로직. 단위 테스트(Tests/OptraTests)로 검증한다.
 
@@ -256,5 +257,150 @@ enum Log {
 
     static func milliseconds(since start: DispatchTime) -> Int {
         Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
+    }
+}
+
+// MARK: - 클릭 힌트 글자 크기
+
+/// 설정 > 일반 > 클릭 힌트 > 힌트 크기 (apple-design 리뷰 D-03). 기본은 보통(14pt, 예전 12pt 보다 크다).
+/// 새 키라서 옛 도메인(Unmouse)에서 옮겨 올 값이 없고, 기본값은 등록만 하고 설정 파일에 쓰지 않는다.
+enum HintSize: String, CaseIterable {
+    case small, medium, large
+
+    static let defaultValue = HintSize.medium
+
+    /// 저장된 값이 없거나 알 수 없는 값이면 기본값
+    init(stored: String?) {
+        self = stored.flatMap(HintSize.init(rawValue:)) ?? Self.defaultValue
+    }
+
+    static func current(in defaults: UserDefaults = .standard) -> HintSize {
+        HintSize(stored: defaults.string(forKey: Preferences.hintSize))
+    }
+
+    var fontSize: CGFloat {
+        switch self {
+        case .small: 12
+        case .medium: 14
+        case .large: 16
+        }
+    }
+
+    var minHeight: CGFloat {
+        switch self {
+        case .small: 19
+        case .medium: 22
+        case .large: 25
+        }
+    }
+
+    var minWidth: CGFloat { minHeight + 1 }
+
+    /// 배지 가운데를 요소 왼쪽 끝에서 얼마나 들여 놓을지. 배지 왼쪽 끝이 요소 왼쪽 근처에 오도록 크기에 맞춘다.
+    var anchorInset: CGFloat { minWidth / 2 + 8 }
+
+    /// 배지 너비 추정 (겹침 계산용). 글자 수 × 글자 폭 + 좌우 여백, 최소 minWidth.
+    func badgeWidth(for label: String) -> CGFloat {
+        max(minWidth, CGFloat(label.count) * fontSize * 0.68 + 10)
+    }
+
+    var title: String {
+        switch self {
+        case .small: L10n.text("Small")
+        case .medium: L10n.text("Medium")
+        case .large: L10n.text("Large")
+        }
+    }
+}
+
+// MARK: - 움직임
+
+/// 선택기의 움직임 (apple-design 리뷰 D-02, D-05). 튕김 없는 스프링(감쇠 1.0)으로 열고 닫는다.
+enum MotionPolicy {
+    static let expandResponse = 0.3
+    static let collapseResponse = 0.2
+    /// 닫는 스프링이 거의 다 접힌 뒤 패널을 내리는 시점 (초)
+    static let collapseHideDelay = 0.24
+    static let stepAsideResponse = 0.12
+    static let stepAsideDuration = 0.15
+
+    static var expand: Animation { .spring(response: expandResponse, dampingFraction: 1) }
+    static var collapse: Animation { .spring(response: collapseResponse, dampingFraction: 1) }
+    static var stepAside: Animation { .spring(response: stepAsideResponse, dampingFraction: 1) }
+
+    /// 열려 있는 동안 창 목록이 바뀔 때. 동작 줄이기면 카드가 미끄러지지 않고 바로 바뀐다.
+    static func listUpdate(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .snappy(duration: 0.25)
+    }
+
+    /// 임계 감쇠 스프링이 time 초 뒤에 남긴 거리의 비율. (1 + ωt)·e^(-ωt), ω = 2π / response
+    static func criticallyDampedRemainder(response: Double, after time: Double) -> Double {
+        let omega = 2 * Double.pi / response
+        return (1 + omega * time) * exp(-omega * time)
+    }
+}
+
+// MARK: - 전환 중 다시 누를 때
+
+/// 선택기가 닫히는 중에 단축키를 다시 눌렀을 때 (apple-design 리뷰 D-06). 키를 버리지 않는다.
+enum SwitcherReentry: Equatable {
+    /// 닫기를 취소하고 지금 보이는 자리에서 다시 펼친다
+    case resume
+    /// 고른 창으로 이미 전환을 보냈으니, 다 닫힌 직후 새로 연다 (새 앞뒤 순서로)
+    case reopenAfterClose
+
+    static func action(closingActivatedWindow: Bool) -> SwitcherReentry {
+        closingActivatedWindow ? .reopenAfterClose : .resume
+    }
+}
+
+// MARK: - 클릭 힌트 입력
+
+/// 클릭 힌트에서 글자 하나를 더 입력했을 때 (apple-design 리뷰 D-08: 맞지 않는 글자는 알린다)
+enum HintInput: Equatable {
+    /// 어느 힌트와도 맞지 않는다
+    case reject
+    /// 후보를 좁힌다
+    case narrow(String)
+    /// 하나로 정해졌다: 그 자리를 클릭한다
+    case click(String)
+
+    static func next(typed: String, letter: String, labels: [String]) -> HintInput {
+        let next = typed + letter
+        let candidates = labels.filter { $0.hasPrefix(next) }
+        if candidates.isEmpty { return .reject }
+        if candidates == [next] { return .click(next) }
+        return .narrow(next)
+    }
+}
+
+// MARK: - 클릭 힌트 배지 배치
+
+/// 배지 가운데 자리. 크기를 키우면 촘촘한 요소(창의 신호등 버튼 등)에서 배지가 겹치므로,
+/// 같은 줄에서 앞 배지와 겹치면 오른쪽으로 밀어 1pt 띄운다 (apple-design 리뷰 D-03).
+enum HintLayout {
+    static let gap: CGFloat = 1
+
+    /// frames 는 화면 순서(위 → 아래, 왼쪽 → 오른쪽)로 정렬되어 있다.
+    static func centers(frames: [CGRect], labels: [String], size: HintSize) -> [CGPoint] {
+        var placed: [CGRect] = []
+        placed.reserveCapacity(frames.count)
+        for (frame, label) in zip(frames, labels) {
+            let width = size.badgeWidth(for: label)
+            var rect = CGRect(x: frame.minX + min(frame.width / 2, size.anchorInset) - width / 2,
+                              y: frame.midY - size.minHeight / 2, width: width, height: size.minHeight)
+            // 밀어 낸 자리에서 또 겹칠 수 있으므로 겹치는 배지가 없을 때까지 반복한다.
+            var moved = true
+            while moved {
+                moved = false
+                for other in placed where other.minY < rect.maxY && rect.minY < other.maxY
+                    && other.minX < rect.maxX + gap && rect.minX < other.maxX + gap && other.minX <= rect.minX {
+                    rect.origin.x = other.maxX + gap
+                    moved = true
+                }
+            }
+            placed.append(rect)
+        }
+        return placed.map { CGPoint(x: $0.midX, y: $0.midY) }
     }
 }

@@ -29,15 +29,14 @@ final class SwitcherController: NSObject, NSWindowDelegate {
     private var phase = Phase.closed
     var isOpen: Bool { phase != .closed }
 
-    private static let expandAnimation = Animation.spring(response: 0.3, dampingFraction: 0.9)
-    private static let collapseDuration = 0.2
-
     /// 단축키를 눌렀을 때: 닫혀 있으면 열고, 열려 있으면 다음 윈도우로 이동한다.
+    /// 닫히는 중이면 키를 버리지 않는다: 그냥 닫던 중이면 그 자리에서 다시 펼치고, 창을 골라 닫던 중이면 다 닫힌 뒤 새로 연다.
     func toggle() {
         switch phase {
         case .open: model.moveSelection(by: 1)
         case .closed: show()
-        case .loading, .closing: break
+        case .closing: reenterWhileClosing()
+        case .loading: break
         }
     }
 
@@ -48,7 +47,11 @@ final class SwitcherController: NSObject, NSWindowDelegate {
         case .closed:
             pendingDisplayOffset = 1
             show()
-        case .loading, .closing: break
+        case .closing:
+            // 다른 디스플레이로 여는 것은 다 닫힌 뒤 새로 연다.
+            reopenAfterClose = true
+            pendingDisplayOffset = 1
+        case .loading: break
         }
     }
 
@@ -152,7 +155,7 @@ final class SwitcherController: NSObject, NSWindowDelegate {
             Task { @MainActor in
                 switch self.phase {
                 case .loading: self.present(windows, frontmostPID: frontmostPID)
-                case .open: withAnimation(.snappy(duration: 0.25)) { self.model.update(windows) }
+                case .open: withAnimation(MotionPolicy.listUpdate(reduceMotion: self.reduceMotion)) { self.model.update(windows) }
                 case .closed, .closing: break
                 }
             }
@@ -207,7 +210,7 @@ final class SwitcherController: NSObject, NSWindowDelegate {
 
     private func expandCards() {
         guard reduceMotion else {
-            withAnimation(Self.expandAnimation) { model.expanded = true }
+            withAnimation(MotionPolicy.expand) { model.expanded = true }
             return
         }
         var transaction = Transaction()
@@ -271,6 +274,9 @@ final class SwitcherController: NSObject, NSWindowDelegate {
     func close(activating window: WindowInfo? = nil) {
         guard phase == .open else { return }
         phase = .closing
+        closingActivatedWindow = window != nil
+        closeGeneration += 1
+        let generation = closeGeneration
         GestureBlocker.shared.switcherDidClose()
         model.stopLiveThumbnails()
         if let window {
@@ -287,15 +293,51 @@ final class SwitcherController: NSObject, NSWindowDelegate {
         if reduceMotion, let panel {
             NSAnimationContext.runAnimationGroup { $0.duration = Self.fadeDuration; panel.animator().alphaValue = 0 }
         } else {
-            withAnimation(.easeInOut(duration: Self.collapseDuration)) { model.expanded = false }
+            // 열 때와 같은 튕김 없는 스프링으로 접는다. 다 접힐 즈음(남은 거리 1% 미만) 패널을 내린다.
+            withAnimation(MotionPolicy.collapse) { model.expanded = false }
         }
         steppedAside = false
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.collapseDuration + 0.02) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + MotionPolicy.collapseHideDelay) {
+            // 그사이 다시 펼쳤으면(reenterWhileClosing) 내리지 않는다.
+            guard self.phase == .closing, self.closeGeneration == generation else { return }
             self.panel?.orderOut(nil)
             self.panel?.alphaValue = 1
             self.model.endSearch()
             self.phase = .closed
-            self.requestPrewarm(after: 0.4) // 전환 결과를 다음 번을 위해 찍어 둔다
+            if self.reopenAfterClose {
+                self.reopenAfterClose = false
+                self.show()
+            } else {
+                self.pendingDisplayOffset = 0
+                self.requestPrewarm(after: 0.4) // 전환 결과를 다음 번을 위해 찍어 둔다
+            }
+        }
+    }
+
+    /// 닫는 중인지 구분하는 번호. 다시 펼치면 늘어나 예약해 둔 패널 내리기를 무효로 만든다.
+    private var closeGeneration = 0
+    /// 지금 닫기가 창을 골라서 닫는 것인지 (이미 그 창으로 전환을 보냈다)
+    private var closingActivatedWindow = false
+    /// 다 닫히면 곧바로 다시 열지
+    private var reopenAfterClose = false
+
+    /// 닫히는 중에 단축키를 다시 눌렀다 (apple-design 리뷰 D-06).
+    private func reenterWhileClosing() {
+        switch SwitcherReentry.action(closingActivatedWindow: closingActivatedWindow) {
+        case .reopenAfterClose:
+            reopenAfterClose = true
+        case .resume:
+            // 지금 보이는 자리에서 다시 펼친다. SwiftUI 애니메이션은 현재 값에서 이어서 움직인다.
+            closeGeneration += 1
+            phase = .open
+            GestureBlocker.shared.switcherDidOpen()
+            model.startLiveThumbnails(maxPixelSize: Self.thumbnailPixels)
+            panel?.makeKeyAndOrderFront(nil)
+            if reduceMotion, let panel {
+                NSAnimationContext.runAnimationGroup { $0.duration = Self.fadeDuration; panel.animator().alphaValue = 1 }
+            } else {
+                withAnimation(MotionPolicy.expand) { model.expanded = true }
+            }
         }
     }
 
@@ -338,7 +380,7 @@ final class SwitcherController: NSObject, NSWindowDelegate {
             let windows = WindowCatalog.applyPreferences(WindowCatalog.shared.refresh())
             Task { @MainActor in
                 guard self.phase == .open else { return }
-                withAnimation(.snappy(duration: 0.25)) {
+                withAnimation(MotionPolicy.listUpdate(reduceMotion: self.reduceMotion)) {
                     // 새 데스크탑에서는 "지금 쓰던 윈도우 건너뛰기"가 필요 없으니 맨 앞 윈도우를 고른다.
                     self.model.load(windows, frontmostPID: nil, displays: self.model.displays, display: self.model.display)
                 }
@@ -427,10 +469,10 @@ final class SwitcherController: NSObject, NSWindowDelegate {
         if reduceMotion {
             panel?.alphaValue = 0
         } else {
-            withAnimation(.easeOut(duration: Self.stepAsideDuration)) { model.expanded = false }
+            withAnimation(MotionPolicy.stepAside) { model.expanded = false }
         }
         // 다 접히면 화면에서 뺀다 (모든 데스크탑에 붙어 있어 넘기는 동안 양쪽에 그려지지 않도록). 키 입력은 유지한다.
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.stepAsideDuration) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + MotionPolicy.stepAsideDuration) {
             guard self.steppedAside else { return }
             self.panel?.alphaValue = 0
         }
@@ -441,8 +483,6 @@ final class SwitcherController: NSObject, NSWindowDelegate {
             self.reexpand(with: nil)
         }
     }
-
-    private static let stepAsideDuration = 0.15
 
     /// 비켜 두었던 선택기를 (새 데스크탑의) 윈도우 자리에서 다시 펼친다.
     private func reexpand(with windows: [WindowInfo]?) {
@@ -532,12 +572,15 @@ enum Preferences {
     static let onboardingSeen = "onboardingSeen"
     /// 선택기가 열려 있는 동안 트랙패드 좌우 스와이프로 데스크탑이 넘어가지 않게 막기 (기본 켜짐)
     static let blockDesktopGestures = "blockDesktopGestures"
+    /// 클릭 힌트 글자 크기 (HintSize.rawValue, 기본 보통)
+    static let hintSize = "hintSize"
 
     /// 기본값은 등록만 하고 실제 설정 파일에는 쓰지 않는다 (사용자가 바꾼 값만 저장된다).
     static func registerDefaults(_ defaults: UserDefaults = .standard) {
         // 선택기는 기본으로 지금 데스크탑의 윈도우만 보여 준다. 다른 데스크탑은 설정에서 켠다.
         var values: [String: Any] = [includeMinimized: true, includeOtherSpaces: false, showMenuBarIcon: true,
-                                     fixedAppLetters: false, blockDesktopGestures: true]
+                                     fixedAppLetters: false, blockDesktopGestures: true,
+                                     hintSize: HintSize.defaultValue.rawValue]
         values.merge(Feature.registrationDefaults) { current, _ in current }
         defaults.register(defaults: values)
     }

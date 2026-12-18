@@ -59,6 +59,7 @@ enum Demo {
         Snapshot.render(SwitcherView(model: model), size: screen, to: "\(outputDirectory)/search.png")
 
         renderSettingsWindow(to: "\(outputDirectory)/settings.png")
+        renderSettingsWindow(tab: .general, to: "\(outputDirectory)/settings-general.png")
 
         // 클릭 힌트
         let frames = MockDocument.clickable.map { $0.offsetBy(dx: documentFrame.minX, dy: documentFrame.minY) }
@@ -68,12 +69,34 @@ enum Demo {
             HintTarget(id: $0, frame: $1.0, clickPoint: .zero, label: $1.1)
         }
         Snapshot.render(desktop(wallpaper) { HintOverlay(model: hintModel) }, size: screen, to: "\(outputDirectory)/hints.png")
+        renderAccessibilityVariants(switcher: model, hints: hintModel, wallpaper: wallpaper, to: outputDirectory)
 
         // 키보드 스크롤
         let scrollModel = ScrollModel()
         scrollModel.areas = [MockDocument.contentArea, MockDocument.sidebarArea]
             .map { $0.offsetBy(dx: documentFrame.minX, dy: documentFrame.minY) }
         Snapshot.render(desktop(wallpaper) { ScrollOverlay(model: scrollModel) }, size: screen, to: "\(outputDirectory)/scroll.png")
+    }
+
+    /// 개발용 확인: 손쉬운 사용 > 디스플레이 설정(투명도 줄이기·대비 증가)과 힌트 크기별 화면. 시스템 설정은 바꾸지 않는다.
+    private static func renderAccessibilityVariants(switcher model: SwitcherModel, hints: HintModel, wallpaper: CGImage?,
+                                                    to directory: String) {
+        model.endSearch()
+        let variants: [(name: String, style: OverlayStyle)] = [
+            ("reduce-transparency", OverlayStyle(reduceTransparency: true)),
+            ("increase-contrast", OverlayStyle(increaseContrast: true)),
+        ]
+        for variant in variants {
+            Snapshot.render(SwitcherView(model: model).environment(\.overlayStyleOverride, variant.style),
+                            size: screen, to: "\(directory)/switcher-\(variant.name).png")
+            Snapshot.render(desktop(wallpaper) { HintOverlay(model: hints).environment(\.overlayStyleOverride, variant.style) },
+                            size: screen, to: "\(directory)/hints-\(variant.name).png")
+        }
+        for size in HintSize.allCases {
+            hints.size = size
+            Snapshot.render(desktop(wallpaper) { HintOverlay(model: hints) }, size: screen, to: "\(directory)/hints-\(size.rawValue).png")
+        }
+        hints.size = .defaultValue
     }
 
     private static func renderFixedLetters(windows: [WindowInfo], thumbnails: [CGWindowID: CGImage], wallpaper: CGImage?,
@@ -168,11 +191,11 @@ enum Demo {
 
     /// README 용 설정 창: 시스템 툴바 탭까지 포함한 실제 창을 화면에 띄우지 않고 그린다.
     /// 단축키 탭, 권한은 모두 허용된 상태, 단축키는 기본값(이 개발용 실행에는 저장된 값이 없다).
-    private static func renderSettingsWindow(to path: String) {
+    private static func renderSettingsWindow(tab: SettingsTab = .shortcuts, to path: String) {
         let model = SettingsModel()
         model.accessibilityGranted = true
         model.screenCaptureGranted = true
-        model.tab = .shortcuts
+        model.tab = tab
         let controller = SettingsWindowController(model: model, remembersTab: false)
         let window = controller.window
         window.appearance = NSAppearance(named: .aqua) // 다른 README 그림과 같이 밝은 모양으로 고정
